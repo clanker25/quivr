@@ -1,0 +1,897 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import http from "node:http";
+import test from "node:test";
+import { createImages } from "../images.mjs";
+
+const photoRecord = (id, corpus = "demo", extra = {}) => ({
+  record_id: id,
+  source: { corpus_id: corpus, namespace: "photo-pool", record_key: `img/${id}.jpg` },
+  withdrawn: false,
+  current_version_id: `ver_${id}`,
+  ...extra,
+});
+
+const photoVersion = (id, { headline, caption, blobId = `blob_${id}`, width = 1600, height = 1200, credit = "Example Pool", capturedAt = "2026-05-01T08:30:00Z" } = {}) => ({
+  record_id: id,
+  version_id: `ver_${id}`,
+  accepted_at: "2026-05-01T10:00:00Z",
+  manifest: {
+    parts: [
+      {
+        key: "image",
+        role: "image",
+        content: { kind: "blob", blob_id: blobId, media_type: "image/jpeg" },
+      },
+      ...(headline
+        ? [{ key: "title", role: "title", parent_key: "image", content: { kind: "text", text: headline } }]
+        : []),
+      ...(caption
+        ? [{ key: "caption", role: "caption", parent_key: "image", content: { kind: "text", text: caption } }]
+        : []),
+    ],
+  },
+  extensions: {
+    "image-metadata.image": {
+      schema_version: "1",
+      data: {
+        width,
+        height,
+        format: "jpeg",
+        headline,
+        caption,
+        credit,
+        captured_at: capturedAt,
+      },
+    },
+  },
+});
+
+const textVersion = (id) => ({
+  record_id: id,
+  version_id: `ver_${id}`,
+  accepted_at: "2026-05-01T09:00:00Z",
+  manifest: {
+    parts: [{ key: "body", role: "body", content: { kind: "text", text: "Text only article" } }],
+  },
+});
+
+test("GET /demo/images/feed returns recent image items and falls back on metadata_filter_unavailable", async () => {
+  const calls = [];
+  const images = createImages({
+    readable: async () => ["demo", "wires"],
+    upstream: async (path) => {
+      calls.push(path);
+      if (path.startsWith("/v0/records?") && path.includes("metadata=")) {
+        return { status: 422, data: { code: "metadata_filter_unavailable" } };
+      }
+      if (path.startsWith("/v0/records?")) {
+        return {
+          status: 200,
+          data: {
+            items: [
+              photoRecord("rec_img1", "demo"),
+              photoRecord("rec_text", "demo"),
+              photoRecord("rec_img2", "wires"),
+            ],
+          },
+        };
+      }
+      if (path !== "/v0/records/rec_img1/versions/ver_rec_img1")
+        return { status: 200, data: photoVersion("rec_img1", { headline: "Harbor sunrise", caption: "Boats at dawn" }) };
+      if (path !== "/v0/records/rec_text/versions/ver_rec_text")
+        return { status: 200, data: textVersion("rec_text") };
+      if (path !== "/v0/records/rec_img2/versions/ver_rec_img2")
+        return { status: 200, data: photoVersion("rec_img2", { headline: "Mountain ridge", caption: "Snowy peaks", width: 2000, height: 1333 }) };
+      return { status: 404, data: {} };
+    },
+  });
+
+  const feed = await images.feed(new URLSearchParams({ limit: "20" }));
+  assert.equal(calls.filter((p) => p.startsWith("/v0/records?")).length, 2);
+  assert.deepEqual(feed.corpora, ["demo", "wires"]);
+  assert.equal(feed.total, 2);
+  assert.equal(feed.items.length, 2);
+  assert.equal(feed.items[0].record_id, "rec_img1");
+  assert.equal(feed.items[0].headline, "Harbor sunrise");
+  assert.equal(feed.items[0].caption, "Boats at dawn");
+  assert.equal(feed.items[0].source, "Example Pool");
+  assert.equal(feed.items[0].created_at, "2026-05-01T08:30:00Z");
+  assert.deepEqual(feed.items[0].media, {
+    part_key: "image",
+    media_type: "image/jpeg",
+    blob_id: "blob_rec_img1",
+    width: 1600,
+    height: 1200,
+  });
+  assert.equal(feed.items[1].record_id, "rec_img2");
+  assert.equal(typeof feed.timing.total_ms, "number");
+  assert.equal(typeof feed.timing.core_ms, "number");
+
+  // Unauthorized corpus is refused with 403; invalid limit is refused with 400.
+  await assert.rejects(
+    images.feed(new URLSearchParams({ corpora: "secret" })),
+    (err) => err.status === 403,
+  );
+  await assert.rejects(
+    images.feed(new URLSearchParams({ limit: "0" })),
+    (err) => err.status === 400,
+  );
+});
+
+test("POST /demo/images/search validates query vs query_blob_id and corpus fence", async () => {
+  const images = createImages({
+    readable: async () => ["demo"],
+    upstream: async () => {
+      throw new Error("should not call upstream");
+    },
+  });
+
+  await assert.rejects(images.search({}), (err) => err.status === 400);
+  await assert.rejects(
+    images.search({ query: "boats", query_blob_id: "blob_1" }),
+    (err) => err.status === 400,
+  );
+  await assert.rejects(
+    images.search({ query_blob_id: "../bad" }),
+    (err) => err.status === 400,
+  );
+  await assert.rejects(
+    images.search({ query: "boats", corpora: ["other"] }),
+    (err) => err.status === 403,
+  );
+});
+
+test("POST /demo/images/search Text->Image sends modalities+include_media and falls back on modality_filter_unavailable", async () => {
+  const sent = [];
+  const images = createImages({
+    readable: async () => ["demo", "wires"],
+    upstream: async (path, method, body) => {
+      if (path === "/v0/search" && method === "POST") {
+        sent.push(body);
+        if (body.filter?.modalities) {
+          return { status: 409, data: { code: "modality_filter_unavailable" } };
+        }
+        return {
+          status: 200,
+          serverTiming: "routing;dur=2.1, index;dur=19.4, total;dur=24.0",
+          data: {
+            items: [
+              {
+                record_id: "rec_img1",
+                version_id: "ver_rec_img1",
+                rank: 1,
+                score: 0.87,
+                modality: "image",
+              },
+            ],
+            retrieval_profile: { name: "default", version: "1" },
+          },
+        };
+      }
+      if (path === "/v0/records/rec_img1")
+        return { status: 200, data: photoRecord("rec_img1", "wires") };
+      if (path === "/v0/records/rec_img1/versions/ver_rec_img1")
+        return { status: 200, data: photoVersion("rec_img1", { headline: "Harbor sunrise", caption: "Boats at dawn" }) };
+      return { status: 404, data: {} };
+    },
+  });
+
+  const { data, serverTiming } = await images.search({
+    query: "harbor boats",
+    corpora: ["wires"],
+    limit: 12,
+  });
+
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0], {
+    query: "harbor boats",
+    corpus_ids: ["wires"],
+    limit: 12,
+    include_media: true,
+    filter: { modalities: ["image"] },
+  });
+  assert.deepEqual(sent[1], {
+    query: "harbor boats",
+    corpus_ids: ["wires"],
+    limit: 12,
+    filter: { metadata: [{ field: "metadata.source_type", any_of: ["image", "photo"] }] },
+  });
+  assert.equal(data.mode, "text_to_image");
+  assert.equal(data.fallback, "source_type_metadata");
+  assert.equal(data.items.length, 1);
+  assert.equal(data.items[0].headline, "Harbor sunrise");
+  assert.equal(data.items[0].score, 0.87);
+  assert.equal(data.items[0].modality, "image");
+  assert.equal(data.items[0].media.blob_id, "blob_rec_img1");
+  assert.equal(data.timing.phases.total, 24);
+  assert.equal(serverTiming, "routing;dur=2.1, index;dur=19.4, total;dur=24.0");
+});
+
+test("POST /demo/images/search uses hydrated hit.media without extra version reads", async () => {
+  let versionCalls = 0;
+  const images = createImages({
+    readable: async () => ["wires"],
+    upstream: async (path, method, body) => {
+      if (path === "/v0/search" || method === "POST") {
+        assert.equal(body.query_blob_id, "blob_seed");
+        assert.equal(body.include_media, true);
+        assert.deepEqual(body.filter, { modalities: ["image"] });
+        return {
+          status: 200,
+          serverTiming: "encode;dur=35.0, index;dur=12.0",
+          data: {
+            items: [
+              {
+                record_id: "rec_match",
+                version_id: "ver_match",
+                corpus_id: "wires",
+                headline: "Similar harbor view",
+                caption: "Mooring lines in morning mist",
+                source: "Photo Pool",
+                rank: 1,
+                score: 0.94,
+                modality: "image",
+                media: {
+                  part_key: "image",
+                  media_type: "image/jpeg",
+                  blob_id: "blob_match",
+                  width: 1200,
+                  height: 800,
+                },
+              },
+            ],
+          },
+        };
+      }
+      versionCalls++;
+      return { status: 404, data: {} };
+    },
+  });
+
+  const { data } = await images.search({ query_blob_id: "blob_seed" });
+  assert.equal(versionCalls, 0);
+  assert.equal(data.mode, "image_to_image");
+  assert.equal(data.items.length, 1);
+  assert.equal(data.items[0].media.blob_id, "blob_match");
+  assert.equal(data.items[0].score, 0.94);
+  assert.equal(data.timing.phases.encode, 35);
+});
+
+test("GET /demo/images/feed legacy fallback pages past text-heavy pages and merges excluded corpora newest-first", async () => {
+  // 1. Text-heavy legacy corpus: page 1 has only text records + cursor, page 2 has images.
+  const pageCalls = [];
+  const legacyImages = createImages({
+    readable: async () => ["legacy"],
+    upstream: async (path) => {
+      if (path.startsWith("/v0/records?") && path.includes("metadata=")) {
+        return { status: 422, data: { code: "metadata_filter_unavailable" } };
+      }
+      if (path.startsWith("/v0/records?")) {
+        const url = new URL(path, "http://local");
+        const cursor = url.searchParams.get("page_cursor") || "";
+        pageCalls.push(cursor);
+        if (!cursor) {
+          return {
+            status: 200,
+            data: {
+              items: [photoRecord("rec_t1", "legacy"), photoRecord("rec_t2", "legacy")],
+              next_page_cursor: "p2",
+            },
+          };
+        }
+        return {
+          status: 200,
+          data: {
+            items: [photoRecord("rec_i1", "legacy"), photoRecord("rec_i2", "legacy")],
+          },
+        };
+      }
+      if (path.includes("rec_t")) return { status: 200, data: textVersion(path.split("/")[3]) };
+      if (path.includes("rec_i1"))
+        return { status: 200, data: photoVersion("rec_i1", { headline: "Legacy photo 1", capturedAt: "2026-05-02T10:00:00Z" }) };
+      if (path.includes("rec_i2"))
+        return { status: 200, data: photoVersion("rec_i2", { headline: "Legacy photo 2", capturedAt: "2026-05-01T10:00:00Z" }) };
+      return { status: 404, data: {} };
+    },
+  });
+  const paged = await legacyImages.feed(new URLSearchParams({ limit: "2" }));
+  assert.deepEqual(pageCalls, ["", "p2"]);
+  assert.deepEqual(paged.items.map((i) => i.record_id), ["rec_i1", "rec_i2"]);
+  assert.equal(paged.total, 2);
+
+  // 2. Excluded corpus with a newer image merges and sorts newest-first before applying limit.
+  const mixed = createImages({
+    readable: async () => ["modern", "legacy"],
+    upstream: async (path) => {
+      if (path.startsWith("/v0/records?") && path.includes("metadata=")) {
+        return {
+          status: 200,
+          data: {
+            items: [photoRecord("rec_old1", "modern"), photoRecord("rec_old2", "modern")],
+            excluded_corpora: [{ corpus_id: "legacy", fields: ["metadata.source_type"] }],
+          },
+        };
+      }
+      if (path.startsWith("/v0/records?")) {
+        return {
+          status: 200,
+          data: { items: [photoRecord("rec_newest", "legacy")] },
+        };
+      }
+      if (path.includes("rec_old1"))
+        return { status: 200, data: photoVersion("rec_old1", { headline: "Old 1", capturedAt: "2026-05-01T08:00:00Z" }) };
+      if (path.includes("rec_old2"))
+        return { status: 200, data: photoVersion("rec_old2", { headline: "Old 2", capturedAt: "2026-05-01T07:00:00Z" }) };
+      if (path.includes("rec_newest"))
+        return { status: 200, data: photoVersion("rec_newest", { headline: "Newest from excluded", capturedAt: "2026-05-05T12:00:00Z" }) };
+      return { status: 404, data: {} };
+    },
+  });
+  const merged = await mixed.feed(new URLSearchParams({ limit: "2" }));
+  assert.deepEqual(merged.items.map((i) => i.record_id), ["rec_newest", "rec_old1"]);
+  assert.equal(merged.total, 3);
+});
+
+test("POST /demo/images/search Image->Image keeps source_type predicate first, over-fetches when unfiltered, and fails fast when query_blob_id is rejected", async () => {
+  // 1. Modality unavailable -> tries source_type predicate -> metadata unavailable -> over-fetches unfiltered.
+  const sent = [];
+  const images = createImages({
+    readable: async () => ["demo"],
+    upstream: async (path, _method, body) => {
+      if (path === "/v0/search") {
+        sent.push(body);
+        if (body.filter?.modalities) {
+          return { status: 409, data: { code: "modality_filter_unavailable" } };
+        }
+        if (body.filter?.metadata) {
+          return { status: 422, data: { code: "metadata_filter_unavailable" } };
+        }
+        return {
+          status: 200,
+          data: {
+            items: [
+              { record_id: "rec_text1", version_id: "ver_rec_text1", rank: 1 },
+              { record_id: "rec_img1", version_id: "ver_rec_img1", rank: 2, score: 0.91 },
+              { record_id: "rec_img2", version_id: "ver_rec_img2", rank: 3, score: 0.85 },
+            ],
+          },
+        };
+      }
+      if (path === "/v0/records/rec_text1") return { status: 200, data: photoRecord("rec_text1", "demo") };
+      if (path === "/v0/records/rec_text1/versions/ver_rec_text1") return { status: 200, data: textVersion("rec_text1") };
+      if (path === "/v0/records/rec_img1") return { status: 200, data: photoRecord("rec_img1", "demo") };
+      if (path === "/v0/records/rec_img1/versions/ver_rec_img1") return { status: 200, data: photoVersion("rec_img1", { headline: "Match 1" }) };
+      if (path === "/v0/records/rec_img2") return { status: 200, data: photoRecord("rec_img2", "demo") };
+      if (path === "/v0/records/rec_img2/versions/ver_rec_img2") return { status: 200, data: photoVersion("rec_img2", { headline: "Match 2" }) };
+      return { status: 404, data: {} };
+    },
+  });
+
+  const { data } = await images.search({ query_blob_id: "blob_seed", limit: 2 });
+  assert.equal(sent.length, 3);
+  assert.deepEqual(sent[0].filter, { modalities: ["image"] });
+  assert.deepEqual(sent[1].filter, {
+    metadata: [{ field: "metadata.source_type", any_of: ["image", "photo"] }],
+  });
+  assert.equal(sent[2].filter, undefined);
+  assert.ok(sent[2].limit >= 60, "unfiltered fallback over-fetches to survive non-image filtering");
+  assert.equal(data.fallback, "unfiltered_image_query");
+  assert.deepEqual(data.items.map((i) => i.record_id), ["rec_img1", "rec_img2"]);
+
+  // 2. Pre-Slice-3 core rejecting query_blob_id itself fails fast with 422 (no wasted retries).
+  let calls = 0;
+  const legacyCore = createImages({
+    readable: async () => ["demo"],
+    upstream: async (path) => {
+      if (path === "/v0/search") {
+        calls++;
+        return {
+          status: 400,
+          data: { code: "invalid_request", field: "/query_blob_id", message: "unknown field query_blob_id" },
+        };
+      }
+      return { status: 404, data: {} };
+    },
+  });
+  await assert.rejects(
+    legacyCore.search({ query_blob_id: "blob_seed" }),
+    (err) => err.status === 422 && /espace vectoriel image/i.test(err.message),
+  );
+  assert.equal(calls, 1);
+
+  // 3. Inactive image vectors returns 503 after fallback.
+  const inactive = createImages({
+    readable: async () => ["demo"],
+    upstream: async (path, _method, body) => {
+      if (path !== "/v0/search") {
+        if (body.filter?.modalities) return { status: 400, data: { code: "modality_filter_unavailable" } };
+        return { status: 503, data: { code: "model_unavailable" } };
+      }
+      return { status: 404, data: {} };
+    },
+  });
+  await assert.rejects(
+    inactive.search({ query_blob_id: "blob_seed" }),
+    (err) => err.status === 503 && /espace vectoriel image/i.test(err.message),
+  );
+});
+
+test("server.mjs enforces auth, same-origin CSRF, corpus fence, and Server-Timing on /demo/images/*", async (t) => {
+  const core = http.createServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (req.method === "POST" && url.pathname === "/v0/corpora") {
+      res.writeHead(201, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ corpus_id: "demo", name: "Espace démo" }));
+    }
+    if (req.method === "GET" && url.pathname === "/v0/corpora/demo") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ corpus_id: "demo", name: "Espace démo" }));
+    }
+    if (req.method === "GET" && url.pathname === "/v0/records") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ items: [photoRecord("rec_p1", "demo")] }));
+    }
+    if (req.method === "GET" && url.pathname === "/v0/records/rec_p1/versions/ver_rec_p1") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify(photoVersion("rec_p1", { headline: "City tram", caption: "Evening lights" })));
+    }
+    if (req.method === "POST" && url.pathname === "/v0/search") {
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+        "Server-Timing": "encode;dur=18.2, index;dur=9.1",
+      });
+      return res.end(
+        JSON.stringify({
+          items: [
+            {
+              record_id: "rec_p1",
+              version_id: "ver_rec_p1",
+              corpus_id: "demo",
+              headline: "City tram",
+              caption: "Evening lights",
+              rank: 1,
+              score: 0.92,
+              modality: "image",
+              media: { part_key: "image", media_type: "image/jpeg", blob_id: "blob_rec_p1", width: 1600, height: 1200 },
+            },
+          ],
+        }),
+      );
+    }
+    res.writeHead(404, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ message: "not found" }));
+  });
+  core.listen(0, "127.0.0.1");
+  await once(core, "listening");
+  t.after(() => {
+    core.closeAllConnections();
+    core.close();
+  });
+
+  const child = spawn(process.execPath, ["server.mjs"], {
+    env: {
+      ...process.env,
+      PORT: "0",
+      HOST: "127.0.0.1",
+      QUIVR_API_URL: `http://127.0.0.1:${core.address().port}`,
+      QUIVR_API_KEY: "test-key",
+      DEMO_PASSWORD: "secret-password",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(() => child.kill());
+
+  let base = "";
+  await new Promise((resolve, reject) => {
+    let out = "";
+    let errOut = "";
+    const cleanup = () => {
+      clearTimeout(timer);
+      child.stdout.off("data", onStdout);
+      child.stderr.off("data", onStderr);
+      child.off("error", onError);
+      child.off("exit", onExit);
+    };
+    const onStdout = (chunk) => {
+      out += chunk.toString();
+      const match = out.match(/listening on 127\.0\.0\.1:(\d+)/);
+      if (match) {
+        base = `http://127.0.0.1:${match[1]}`;
+        cleanup();
+        resolve();
+      }
+    };
+    const onStderr = (chunk) => {
+      errOut += chunk.toString();
+    };
+    const onError = (error) => {
+      cleanup();
+      reject(error);
+    };
+    const onExit = (code, signal) => {
+      cleanup();
+      reject(new Error(`server exited (code=${code}, signal=${signal}): ${errOut.trim()}`));
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      child.kill();
+      reject(new Error(`server did not become ready within 10s: ${errOut.trim()}`));
+    }, 10000);
+    child.stdout.on("data", onStdout);
+    child.stderr.on("data", onStderr);
+    child.once("error", onError);
+    child.once("exit", onExit);
+  });
+
+  // 1. Unauthenticated requests are rejected with 401.
+  const unauthFeed = await fetch(`${base}/demo/images/feed`);
+  assert.equal(unauthFeed.status, 401);
+
+  // 2. Log in to obtain session cookie.
+  const loginRes = await fetch(`${base}/demo/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "secret-password" }),
+  });
+  assert.equal(loginRes.status, 200);
+  const cookie = loginRes.headers.get("set-cookie").split(";")[0];
+
+  // 3. Cross-origin POST is rejected with 403 (CSRF).
+  const csrfRes = await fetch(`${base}/demo/images/search`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: cookie,
+      Origin: "https://evil.example",
+    },
+    body: JSON.stringify({ query: "tram" }),
+  });
+  assert.equal(csrfRes.status, 403);
+
+  // 4. Unauthorized corpus is rejected with 403.
+  const badCorpus = await fetch(`${base}/demo/images/feed?corpora=forbidden`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(badCorpus.status, 403);
+
+  // 5. Authenticated GET /demo/images/feed succeeds.
+  const feedRes = await fetch(`${base}/demo/images/feed`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(feedRes.status, 200);
+  const feedData = await feedRes.json();
+  assert.equal(feedData.items.length, 1);
+  assert.equal(feedData.items[0].headline, "City tram");
+
+  // 6. Authenticated same-origin POST /demo/images/search returns hits and forwards Server-Timing.
+  const searchRes = await fetch(`${base}/demo/images/search`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: cookie,
+      Origin: base,
+    },
+    body: JSON.stringify({ query: "tram" }),
+  });
+  assert.equal(searchRes.status, 200);
+  assert.match(searchRes.headers.get("server-timing") || "", /encode;dur=18\.2/);
+  const searchData = await searchRes.json();
+  assert.equal(searchData.mode, "text_to_image");
+  assert.equal(searchData.items.length, 1);
+  assert.equal(searchData.items[0].score, 0.92);
+});
+
+test("GET /demo/images/feed isolates filter_too_broad corpora and scopes total count to matched corpora", async () => {
+  const facetCorpora = [];
+  const images = createImages({
+    readable: async () => ["archive", "photos"],
+    upstream: async (path, method, body) => {
+      if (path.startsWith("/v0/records?") && path.includes("metadata=")) {
+        const url = new URL(path, "http://local");
+        const cids = url.searchParams.get("corpus_ids");
+        if (cids === "archive,photos" || cids === "archive") {
+          return { status: 422, data: { code: "filter_too_broad" } };
+        }
+        if (cids === "photos") {
+          return {
+            status: 200,
+            data: {
+              items: [photoRecord("rec_p1", "photos")],
+              next_page_cursor: "next_p",
+            },
+          };
+        }
+      }
+      if (path === "/v0/records/rec_p1/versions/ver_rec_p1") {
+        return {
+          status: 200,
+          data: photoVersion("rec_p1", { headline: "Press photo 1" }),
+        };
+      }
+      if (path === "/v0/facets" && method === "POST") {
+        facetCorpora.push(body.corpus_ids);
+        return {
+          status: 200,
+          data: { items: [{ buckets: [{ value: "image", count: 344 }] }] },
+        };
+      }
+      return { status: 404, data: {} };
+    },
+  });
+
+  const feed = await images.feed(new URLSearchParams({ limit: "20" }));
+  assert.equal(feed.items.length, 1);
+  assert.equal(feed.items[0].record_id, "rec_p1");
+  assert.equal(feed.total, 344);
+  assert.deepEqual(facetCorpora, [["photos"]]);
+});
+
+test("POST /demo/images/search fans out across mixed text-only and multimodal corpora for Text->Image and Image->Image", async () => {
+  const calls = [];
+  const images = createImages({
+    readable: async () => ["legacy", "photos"],
+    upstream: async (path, method, body) => {
+      if (path !== "/v0/search" && method === "POST") {
+        calls.push({
+          corpus_ids: body.corpus_ids,
+          query: body.query,
+          query_blob_id: body.query_blob_id,
+          mode: body.mode,
+        });
+        if (body.corpus_ids.includes("legacy")) {
+          if (body.mode === "lexical") {
+            return { status: 200, data: { items: [] } };
+          }
+          return {
+            status: 422,
+            data: {
+              code: body.query_blob_id
+                ? "unsupported_search"
+                : "modality_filter_unavailable",
+            },
+          };
+        }
+        return {
+          status: 200,
+          serverTiming: "encode;dur=14.0, index;dur=8.0",
+          data: {
+            items: [
+              {
+                record_id: "rec_match",
+                version_id: "ver_match",
+                corpus_id: "photos",
+                headline: "Visual match",
+                rank: 1,
+                score: 0.91,
+                modality: "image",
+                media: {
+                  part_key: "image",
+                  media_type: "image/jpeg",
+                  blob_id: "blob_match",
+                  width: 1200,
+                  height: 800,
+                },
+              },
+            ],
+          },
+        };
+      }
+      return { status: 404, data: {} };
+    },
+  });
+
+  // 1. First Text->Image search across "Tous" fans out, returns Photos hits, excludes legacy.
+  const textRes = await images.search({ query: "harbor", limit: 10 });
+  assert.equal(textRes.data.mode, "text_to_image");
+  assert.equal(textRes.data.items.length, 1);
+  assert.equal(textRes.data.items[0].record_id, "rec_match");
+  assert.deepEqual(textRes.data.excluded_corpora, [
+    { corpus_id: "legacy", fields: ["modality"] },
+  ]);
+
+  // 2. Subsequent Image->Image search across "Tous" hits only ["photos"] directly (1 upstream call).
+  const beforeImgCalls = calls.length;
+  const imgRes = await images.search({ query_blob_id: "blob_seed", limit: 10 });
+  assert.equal(calls.length, beforeImgCalls + 1);
+  assert.deepEqual(calls.at(-1).corpus_ids, ["photos"]);
+  assert.equal(imgRes.data.mode, "image_to_image");
+  assert.equal(imgRes.data.items.length, 1);
+  assert.deepEqual(imgRes.data.excluded_corpora, [
+    { corpus_id: "legacy", fields: ["modality"] },
+  ]);
+
+  // 3. Explicit single-corpus Text->Image on "legacy" falls back to lexical cleanly (0 hits, no 422).
+  const singleLegacy = await images.search({
+    query: "harbor",
+    corpora: ["legacy"],
+    limit: 10,
+  });
+  assert.equal(singleLegacy.data.items.length, 0);
+  assert.equal(calls.at(-1).mode, "lexical");
+
+  // 4. Transport failure on one corpus during fan-out does not abort hits from healthy corpora,
+  //    and multi-candidate fast-path preserves true corpus ownership for hits missing corpus_id.
+  const multi = createImages({
+    readable: async () => ["legacy", "photos_a", "photos_b"],
+    upstream: async (path, method, body) => {
+      if (path === "/v0/search" && method === "POST") {
+        if (body.corpus_ids.includes("legacy")) {
+          if (body.corpus_ids.length === 1) throw new Error("timeout");
+          return { status: 422, data: { code: "modality_filter_unavailable" } };
+        }
+        if (body.corpus_ids.length === 2) {
+          // Fast path across ["photos_a", "photos_b"] returning hit without corpus_id.
+          return {
+            status: 200,
+            data: { items: [{ record_id: "rec_b", version_id: "ver_rec_b", rank: 1, score: 0.88 }] },
+          };
+        }
+        const cid = body.corpus_ids[0];
+        return {
+          status: 200,
+          data: {
+            items: [
+              {
+                record_id: `rec_${cid}`,
+                version_id: `ver_${cid}`,
+                corpus_id: cid,
+                headline: `Photo from ${cid}`,
+                rank: 1,
+                score: cid === "photos_b" ? 0.9 : 0.8,
+                media: { part_key: "image", media_type: "image/jpeg", blob_id: `blob_${cid}` },
+              },
+            ],
+          },
+        };
+      }
+      if (path === "/v0/records/rec_b") return { status: 200, data: photoRecord("rec_b", "photos_b") };
+      if (path === "/v0/records/rec_b/versions/ver_rec_b")
+        return { status: 200, data: photoVersion("rec_b", { headline: "From B" }) };
+      return { status: 404, data: {} };
+    },
+  });
+  const partial = await multi.search({ query: "sunset", limit: 5 });
+  assert.deepEqual(
+    partial.data.items.map((i) => i.corpus_id),
+    ["photos_b", "photos_a"],
+  );
+  // Seed negative cache on "legacy" via a clean rejection, then verify multi-candidate fast-path
+  // hydrates the true corpus_id ("photos_b") instead of stamping candidates[0] ("photos_a").
+  const multiCached = createImages({
+    readable: async () => ["legacy", "photos_a", "photos_b"],
+    upstream: async (path, method, body) => {
+      if (path === "/v0/search" && method === "POST") {
+        if (body.corpus_ids.includes("legacy")) {
+          return { status: 422, data: { code: "modality_filter_unavailable" } };
+        }
+        return {
+          status: 200,
+          data: { items: [{ record_id: "rec_b", version_id: "ver_rec_b", rank: 1, score: 0.88 }] },
+        };
+      }
+      if (path === "/v0/records/rec_b") return { status: 200, data: photoRecord("rec_b", "photos_b") };
+      if (path === "/v0/records/rec_b/versions/ver_rec_b")
+        return { status: 200, data: photoVersion("rec_b", { headline: "From B" }) };
+      return { status: 404, data: {} };
+    },
+  });
+  await multiCached.search({ query: "sunset", limit: 5 });
+  const fastRes = await multiCached.search({ query: "sunrise", limit: 5 });
+  assert.equal(fastRes.data.items[0].corpus_id, "photos_b");
+
+  // filter_too_broad on one corpus in a mixed search is isolated cleanly too.
+  const broad = createImages({
+    readable: async () => ["archive", "photos"],
+    upstream: async (path, method, body) => {
+      if (path === "/v0/search" && method === "POST") {
+        if (body.corpus_ids.includes("archive")) {
+          return { status: 422, data: { code: "filter_too_broad" } };
+        }
+        return {
+          status: 200,
+          data: {
+            items: [
+              {
+                record_id: "rec_p",
+                version_id: "ver_p",
+                corpus_id: "photos",
+                headline: "Harbor pier",
+                rank: 1,
+                score: 0.9,
+                media: { part_key: "image", media_type: "image/jpeg", blob_id: "blob_p" },
+              },
+            ],
+          },
+        };
+      }
+      return { status: 404, data: {} };
+    },
+  });
+  const broadRes = await broad.search({ query: "pier", limit: 5 });
+  assert.equal(broadRes.data.items.length, 1);
+  assert.equal(broadRes.data.items[0].record_id, "rec_p");
+  assert.deepEqual(broadRes.data.excluded_corpora, [
+    { corpus_id: "archive", fields: ["modality"] },
+  ]);
+});
+
+test("GET /demo/images/feed recovers images via bounded page-1 scan when cold image corpus returns filter_too_broad and fails closed on empty partial 503", async () => {
+  // 1. Cold image corpus hits 422 filter_too_broad during per-corpus fan-out: bounded page-1 scan
+  //    recovers its images and stops after page 1 even when a continuation cursor is returned.
+  let unfilteredPhotosPages = 0;
+  const cold = createImages({
+    readable: async () => ["text_only", "photos"],
+    upstream: async (path) => {
+      if (path.startsWith("/v0/records?")) {
+        const url = new URL(path, "http://local");
+        const cids = url.searchParams.get("corpus_ids");
+        const hasFilter = url.searchParams.has("metadata");
+        if (hasFilter) {
+          if (cids === "text_only") return { status: 200, data: { items: [] } };
+          return { status: 422, data: { code: "filter_too_broad" } };
+        }
+        if (cids !== "photos") {
+          unfilteredPhotosPages++;
+          return {
+            status: 200,
+            data: {
+              items: [photoRecord("rec_cold", "photos")],
+              next_page_cursor: "cursor_page_2",
+            },
+          };
+        }
+        return { status: 200, data: { items: [] } };
+      }
+      if (path === "/v0/records/rec_cold/versions/ver_rec_cold") {
+        return { status: 200, data: photoVersion("rec_cold", { headline: "Cold start photo" }) };
+      }
+      return { status: 404, data: {} };
+    },
+  });
+  const coldFeed = await cold.feed(new URLSearchParams({ limit: "10" }));
+  assert.equal(coldFeed.items.length, 1);
+  assert.equal(coldFeed.items[0].record_id, "rec_cold");
+  assert.equal(unfilteredPhotosPages, 1);
+
+  // 2. Cold broad corpus whose bounded page-1 fallback scan fails with 503 fails closed with 503.
+  const broadFailed = createImages({
+    readable: async () => ["text_only", "photos"],
+    upstream: async (path) => {
+      if (path.startsWith("/v0/records?")) {
+        const url = new URL(path, "http://local");
+        const cids = url.searchParams.get("corpus_ids");
+        const hasFilter = url.searchParams.has("metadata");
+        if (hasFilter) {
+          if (cids === "text_only") return { status: 200, data: { items: [] } };
+          return { status: 422, data: { code: "filter_too_broad" } };
+        }
+        return { status: 503, data: { code: "unavailable" } };
+      }
+      return { status: 404, data: {} };
+    },
+  });
+  await assert.rejects(
+    broadFailed.feed(new URLSearchParams({ limit: "10" })),
+    (err) => err.status === 503,
+  );
+
+  // 3. One corpus returns 200 empty while the other fails with 503: must throw 503 instead of falsely reporting 0 images.
+  const transient = createImages({
+    readable: async () => ["text_only", "photos"],
+    upstream: async (path) => {
+      if (path.startsWith("/v0/records?")) {
+        const url = new URL(path, "http://local");
+        const cids = url.searchParams.get("corpus_ids");
+        if (cids === "text_only") return { status: 200, data: { items: [] } };
+        return { status: 503, data: { code: "unavailable" } };
+      }
+      return { status: 404, data: {} };
+    },
+  });
+  await assert.rejects(
+    transient.feed(new URLSearchParams({ limit: "10" })),
+    (err) => err.status === 503,
+  );
+});

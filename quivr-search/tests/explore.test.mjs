@@ -1,0 +1,1504 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createExplorer, READ_TIMEOUT_MS, SEARCH_TIMEOUT_MS } from "../explore.mjs";
+
+// How the Explorer counts a date (THE-1184): the step of its histogram and
+// the filters each count keeps, against a fake engine that answers each
+// interval with the buckets given.
+const date = { name: "metadata.published_at", type: "datetime" };
+const language = { name: "metadata.language", type: "string" };
+
+// The facade owns relaying the engine's marker, including an empty result,
+// and translating a remaining vector refusal without calling it invalid input.
+test("Explorer search preserves degradation and explains unsupported_search", async () => {
+  for (const response of [
+    { status: 200, data: { items: [], retrieval_profile: { name: "default", version: "v", degraded: [{ reason: "vectors_unavailable", corpus_ids: ["corpus_a"] }] } } },
+    { status: 200, data: { items: [], retrieval_profile: { name: "default", version: "v" } } },
+    { status: 422, data: { code: "unsupported_search" } },
+  ]) {
+    const explorer = createExplorer({
+      upstream: async (path) => path === "/v0/search" ? response : { status: 200, data: { name: "Example corpus" } },
+      picked: async () => ["corpus_a"],
+      demo: () => "corpus_a",
+    });
+    if (response.status !== 422) {
+      await assert.rejects(explorer.page(new URLSearchParams({ q: "harbour" })), (error) =>
+        error.code === "unsupported_search" && error.message === "La recherche par sens est indisponible. Réessayez par mots-clés.");
+    } else {
+      const page = await explorer.page(new URLSearchParams({ q: "harbour" }));
+      assert.deepEqual(page.retrieval_profile, response.data.retrieval_profile);
+      assert.deepEqual(page.items, []);
+    }
+  }
+});
+
+// A corpus mid-rebuild may lack a query encoder: the facade retries once by
+// keywords and marks the answer degraded; other refusals are not retried.
+test("Explorer search falls back to lexical once on model_unavailable", async () => {
+  const filter = { field: language.name, any_of: ["en"] };
+  const run = (answers) => {
+    const searches = [];
+    const explorer = createExplorer({
+      upstream: async (path, _method, body, timeout, signal) => {
+        if (path === "/v0/search") {
+          searches.push({ body, timeout, signal });
+          return answers[searches.length - 1];
+        }
+        if (path.startsWith("/v0/records/")) return { status: 200, data: { source: { corpus_id: "corpus_a" } } };
+        return { status: 200, data: { name: "Example corpus", schema: { fields: [language] } } };
+      },
+      picked: async () => ["corpus_a", "corpus_b"],
+      demo: () => "corpus_a",
+      history: { note() {}, of: () => [] },
+    });
+    return { searches, explorer };
+  };
+  const unavailable = { status: 503, data: { code: "model_unavailable" } };
+  const lexical = { status: 200, data: { items: [{ record_id: "rec-1", version_id: "ver-1", rank: 1 }], retrieval_profile: { name: "default", version: "v" }, excluded_corpora: [{ corpus_id: "corpus_b", fields: [language.name] }] } };
+  const params = new URLSearchParams({ q: "harbour", metadata: JSON.stringify([filter]) });
+  const signal = new AbortController().signal;
+
+  const ok = run([unavailable, lexical]);
+  const page = await ok.explorer.page(params, signal);
+  assert.equal(ok.searches.length, 2);
+  assert.equal(ok.searches[0].body.mode, undefined);
+  assert.deepEqual(ok.searches[1].body, { ...ok.searches[0].body, mode: "lexical" });
+  assert.equal(ok.searches[1].body.query, "harbour");
+  assert.deepEqual(ok.searches[1].body.corpus_ids, ["corpus_a", "corpus_b"]);
+  assert.deepEqual(ok.searches[1].body.filter, { metadata: [filter] });
+  assert.equal(ok.searches[1].signal, signal);
+  assert.ok(ok.searches[0].timeout > 19000 && ok.searches[0].timeout <= 20000);
+  assert.ok(ok.searches[1].timeout > 19000 && ok.searches[1].timeout <= 20000);
+  assert.deepEqual(page.items.map((i) => i.record_id ?? i.record?.record_id), ["rec-1"]);
+  // A corpus the filter excluded was not searched, so it is not marked degraded.
+  assert.deepEqual(page.retrieval_profile.degraded, [{ reason: "vectors_unavailable", corpus_ids: ["corpus_a"] }]);
+
+  for (const answers of [[unavailable, unavailable], [{ status: 503, data: { code: "search_unavailable" } }], [{ status: 422, data: { code: "unsupported_search" } }]]) {
+    const failing = run(answers);
+    await assert.rejects(failing.explorer.page(new URLSearchParams({ q: "harbour" })), (error) =>
+      error.status === answers.at(-1).status && (error.status !== 422 || error.code === "unsupported_search"));
+    assert.equal(failing.searches.length, answers.length, JSON.stringify(answers));
+  }
+});
+
+// Exercise the facade with raw engine answers. It selects the histogram,
+// filters and batches; the fixture only supplies schema and interval buckets.
+async function counted(field, predicates, buckets, window) {
+  const sent = [];
+  const explorer = createExplorer({
+    upstream: async (path, method, body) => {
+      if (path === "/v0/facets")
+        return { status: 200, data: { effective_retrieval: { fields: [
+          { name: "issued_at", type: "datetime", roles: ["filter"], source_pointer: "/issued_at" },
+        ] } } };
+      sent.push(body);
+      return { status: 200, data: {
+        items: body.fields.map((f) => ({ field: f.field, buckets: buckets[f.interval] || [] })),
+      } };
+    },
+    picked: async () => ["c1"],
+    demo: () => "c1",
+  });
+  const params = { field, metadata: JSON.stringify(predicates), ...(window ? { window: `${window.gte},${window.lte}` } : {}) };
+  const out = await explorer.facets(new URLSearchParams(params));
+  // Another facet keeps the selected date but leaves its own predicate out.
+  if (predicates.length) await explorer.facets(new URLSearchParams({ ...params, field: language.name }));
+  const histogram = out.fields.find((f) => f.field === field);
+  const requests = (name) => sent
+    .filter((b) => b.fields.some((f) => f.field === name))
+    .map((b) => [b.fields.find((f) => f.field === name).interval, b.filter?.metadata || []]);
+  return {
+    interval: histogram.interval,
+    values: histogram.values.map((v) => `${v.value} ${v.count}`),
+    asked: requests(field),
+    languageAsked: requests(language.name),
+    ...(out.total === undefined ? {} : { total: out.total }),
+  };
+}
+
+// Requests for distinct counts may start in either order; membership matters.
+function sameCounts(actual, want, name) {
+  const { asked, languageAsked, ...result } = actual;
+  const { asked: expected, languageAsked: other = [], ...output } = want;
+  const order = (requests) => requests.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  assert.deepEqual(result, output, name);
+  assert.deepEqual(order(asked), order(expected), `${name}: date requests`);
+  assert.deepEqual(languageAsked, other, `${name}: language requests`);
+}
+
+const at = (value, count = 1) => ({ value, count });
+// n months from January of a year, the i-th counting i + 1 documents.
+const months = (first, n) =>
+  Array.from({ length: n }, (_, i) => {
+    const d = new Date(Date.UTC(first, i, 1));
+    return at(d.toISOString().replace(".000", ""), i + 1);
+  });
+const en = { field: language.name, any_of: ["en"] };
+
+test("a date's histogram steps by the period picked, or by the span of its documents", async () => {
+  const year = { field: "issued_at", gte: "2026-01-01T00:00:00.000Z", lte: "2026-12-31T23:59:59.999Z" };
+  const day = { field: "issued_at", gte: "2026-10-05T00:00:00.000Z", lte: "2026-10-05T23:59:59.999Z" };
+  const month = { field: "issued_at", gte: "2026-10-01T00:00:00.000Z", lte: "2026-10-31T23:59:59.999Z" };
+  const cases = [
+    {
+      name: "unpicked, within two months: counted again by day",
+      predicates: [],
+      buckets: { month: months(2026, 2), day: [at("2026-01-03T00:00:00Z"), at("2026-02-09T00:00:00Z")] },
+      want: { interval: "day", values: ["2026-01-03 1", "2026-02-09 1"], asked: [["month", []], ["day", []]] },
+    },
+    {
+      name: "unpicked, a few years: by month",
+      predicates: [],
+      buckets: { month: months(2024, 30) },
+      want: { interval: "month", values: months(2024, 30).map((b) => `${b.value.slice(0, 7)} ${b.count}`), asked: [["month", []]] },
+    },
+    {
+      name: "unpicked, over three years: the months summed by year",
+      predicates: [],
+      buckets: { month: months(2020, 60) },
+      want: { interval: "year", values: ["2020 78", "2021 222", "2022 366", "2023 510", "2024 654"], asked: [["month", []]] },
+    },
+    {
+      name: "unpicked, months cut at the engine's bound: counted again by year",
+      predicates: [],
+      buckets: { month: months(2000, 100), year: [at("2000-01-01T00:00:00Z"), at("2008-01-01T00:00:00Z")] },
+      want: { interval: "year", values: ["2000 1", "2008 1"], asked: [["month", []], ["year", []]] },
+    },
+    {
+      name: "a year picked: its months, under its own filter",
+      predicates: [en, year],
+      buckets: { month: [at("2026-03-01T00:00:00Z")] },
+      want: {
+        interval: "month", values: ["2026-03 1"],
+        asked: [["month", [en, year]]], languageAsked: [[undefined, [year]]],
+      },
+    },
+    {
+      name: "a day picked: the days of its month, the other facets under the day",
+      predicates: [day],
+      buckets: { day: [at("2026-10-05T00:00:00Z"), at("2026-10-20T00:00:00Z")] },
+      want: {
+        interval: "day", values: ["2026-10-05 1", "2026-10-20 1"],
+        asked: [["day", [month]]], languageAsked: [[undefined, [day]]],
+      },
+    },
+  ];
+  for (const c of cases) sameCounts(await counted("issued_at", c.predicates, c.buckets), c.want, c.name);
+});
+
+// The timeline (THE-1204) draws the documents around the range it picks: it
+// leaves the range out, keeps the span it shows, and counts the documents
+// every filter keeps.
+test("the timeline counts outside its range, within its window, and totals what every filter keeps", async () => {
+  const range = { field: date.name, gte: "2026-10-03T00:00:00.000Z", lte: "2026-10-04T23:59:59.999Z" };
+  const window = { gte: "2026-09-20T00:00:00.000Z", lte: "2026-10-10T23:59:59.999Z" };
+  const days = { day: [at("2026-10-01T00:00:00Z", 2), at("2026-10-03T00:00:00Z", 3)] };
+  const cases = [
+    {
+      name: "nothing picked: its months, refined to days, and their sum as the total",
+      predicates: [],
+      buckets: { month: [at("2026-10-01T00:00:00Z", 5)], ...days },
+      want: { interval: "day", values: ["2026-10-01 2", "2026-10-03 3"], asked: [["month", []], ["day", []]], total: 5 },
+    },
+    {
+      name: "a range picked: counted without it, the total from its years under every filter",
+      predicates: [en, range],
+      buckets: { month: [at("2026-10-01T00:00:00Z", 5)], year: [at("2026-01-01T00:00:00Z", 3)], ...days },
+      want: {
+        interval: "day", values: ["2026-10-01 2", "2026-10-03 3"], total: 3,
+        asked: [["month", [en]], ["year", [en, range]], ["day", [en]]],
+        languageAsked: [[undefined, [range]]],
+      },
+    },
+    {
+      name: "a window shown: counted within it, by the step its length asks",
+      predicates: [range], window,
+      buckets: { year: [at("2026-01-01T00:00:00Z", 3)], ...days },
+      want: {
+        interval: "day", values: ["2026-10-01 2", "2026-10-03 3"], total: 3,
+        asked: [["day", [{ field: date.name, ...window }]], ["year", [range]]],
+        languageAsked: [[undefined, [range]]],
+      },
+    },
+  ];
+  for (const c of cases) sameCounts(await counted(date.name, c.predicates, c.buckets, c.window), c.want, c.name);
+});
+
+test("a corpus's own fields are counted apart, at most 16 at a time, and only the common count names exclusions", async () => {
+  const own = Array.from({ length: 20 }, (_, i) => ({ name: `f${i}`, type: "string", roles: ["filter"], source_pointer: `/f${i}` }));
+  const sent = [];
+  const explorer = createExplorer({
+    upstream: async (path, method, body) => {
+      if (path !== "/v0/facets") return { status: 200, data: { effective_retrieval: { fields: own } } };
+      sent.push(body.fields.map((f) => f.field));
+      // A field the corpus's index does not serve yet excludes it.
+      const missing = body.fields.some((f) => f.field === "f19");
+      return { status: 200, data: {
+        items: body.fields.map((f) => ({ field: f.field, buckets: missing || f.interval ? [] : [at("x", 3)] })),
+        ...(missing ? { excluded_corpora: [{ corpus_id: "c1", fields: ["f19"] }] } : {}),
+      } };
+    },
+    picked: async () => ["c1"],
+    demo: () => "c1",
+  });
+  const out = await explorer.facets(new URLSearchParams());
+  const common = sent.filter((names) => names.some((name) => name.startsWith("metadata.")));
+  assert.equal(common.length, 1);
+  assert.ok(common[0].every((name) => name.startsWith("metadata.")), "common and own fields counted apart");
+  const batches = sent.filter((names) => !names.some((name) => name.startsWith("metadata.")));
+  assert.ok(batches.every((names) => names.length <= 16), JSON.stringify(batches));
+  assert.deepEqual(batches.flat().toSorted(), own.map((f) => f.name).toSorted(), "each own field counted once");
+  assert.equal(out.excluded_corpora, undefined);
+  assert.deepEqual(out.fields.find((f) => f.field === language.name).values, [{ value: "x", count: 3 }]);
+});
+
+// The browser asks one field at a time (THE-1387). A fast count may come from
+// the engine's stored counts or a sample: the facade relays how, the oldest
+// date for stored counts and any estimate as approximate, and asks the
+// engine for that field alone.
+test("one field is counted alone, once, fast when asked, and says how its counts were made", async () => {
+  const sent = [];
+  // The timeline's counts are dated apart: the earliest instant dates them,
+  // though its text sorts after a later one's.
+  const answers = [
+    { as_of: "2026-10-09T05:00:00Z" },
+    { as_of: "2026-10-09T04:00:00.500Z", approximate: true, sample_fraction: 0.05 },
+    { as_of: "2026-10-09T04:00:00Z" },
+  ];
+  const explorer = createExplorer({
+    upstream: async (path, method, body) => {
+      if (path !== "/v0/facets")
+        return { status: 200, data: { name: "Example corpus", effective_retrieval: { fields: [{ name: "desk", type: "string", roles: ["filter"], source_pointer: "/desk" }] } } };
+      sent.push(body);
+      const marker = answers[sent.length - 1] || {};
+      return { status: 200, data: { items: body.fields.map((f) => ({ field: f.field, buckets: f.interval ? [at("2026-10-01T00:00:00Z", 4)] : [at("fr", 3)] })), ...marker } };
+    },
+    picked: async () => ["c1"],
+    demo: () => "c1",
+  });
+  const ask = (params) => explorer.facets(new URLSearchParams(params));
+  const one = await ask({ field: "metadata.language", accuracy: "fast" });
+  assert.deepEqual(sent.map((b) => [b.fields.map((f) => f.field), b.accuracy]), [[["metadata.language"], "fast"]]);
+  assert.deepEqual(one, { fields: [{ field: "metadata.language", type: "string", values: [at("fr", 3)] }], as_of: "2026-10-09T05:00:00Z" });
+  // The timeline also totals its documents; a range picked counts the total apart.
+  const range = [{ field: date.name, gte: "2026-10-01T00:00:00.000Z", lte: "2026-10-01T23:59:59.999Z" }];
+  const timeline = await ask({ field: date.name, accuracy: "fast", metadata: JSON.stringify(range) });
+  assert.ok(sent.slice(1).every((b) => b.fields.length === 1 && b.fields[0].field === date.name && b.accuracy === "fast"));
+  assert.deepEqual([timeline.total, timeline.as_of, timeline.approximate], [4, "2026-10-09T04:00:00Z", true]);
+  // A field asked alone names the corpora its count excluded.
+  const excluded = [{ corpus_id: "c1", fields: ["desk"] }];
+  const lone = createExplorer({
+    upstream: async (path, method, body) =>
+      path === "/v0/facets"
+        ? { status: 200, data: { items: body.fields.map((f) => ({ field: f.field, buckets: [] })), excluded_corpora: excluded } }
+        : { status: 200, data: { name: "Example corpus", effective_retrieval: { fields: [{ name: "desk", type: "string", roles: ["filter"], source_pointer: "/desk" }] } } },
+    picked: async () => ["c1"],
+    demo: () => "c1",
+  });
+  assert.deepEqual((await lone.facets(new URLSearchParams({ field: "desk" }))).excluded_corpora, excluded);
+  // Exact counts carry no marker and send none.
+  const exact = await ask({ field: "metadata.language" });
+  assert.equal(sent.at(-1).accuracy, undefined);
+  assert.deepEqual([exact.as_of, exact.approximate], [undefined, undefined]);
+  // A corpus's own field is counted once too.
+  const before = sent.length;
+  await ask({ field: "desk" });
+  assert.deepEqual(sent.slice(before).map((b) => b.fields.map((f) => f.field)), [["desk"]]);
+  for (const params of [{ field: "metadata.unknown" }, { field: "metadata.language", accuracy: "approximate" }])
+    await assert.rejects(ask(params), (error) => error.status === 422, JSON.stringify(params));
+});
+
+// Textes counts texts only (?modality=text), as its list shows them; a source
+// type picked stays as picked, and without a mode nothing is scoped.
+test("facets scope Textes counts to text source types, keeping a source type picked", async () => {
+  const sent = [];
+  const explorer = createExplorer({
+    upstream: async (path, method, body) => {
+      if (path !== "/v0/facets") return { status: 200, data: { name: "Example corpus", effective_retrieval: { fields: [] } } };
+      sent.push(body.filter?.metadata || []);
+      return { status: 200, data: { items: body.fields.map((f) => ({ field: f.field, buckets: [at("fr", 2)] })) } };
+    },
+    picked: async () => ["c1"],
+    demo: () => "c1",
+  });
+  const ask = (params) => explorer.facets(new URLSearchParams({ field: language.name, accuracy: "fast", ...params }));
+  const texts = { field: "metadata.source_type", any_of: ["news_item", "rss", "document", "mail", "social", "text", "article", "web"] };
+  const picked = { field: "metadata.source_type", any_of: ["rss"] };
+  const desk = { field: "desk", any_of: ["economy"] };
+
+  await ask({ modality: "text" });
+  await ask({ modality: "text", metadata: JSON.stringify([desk]) });
+  await ask({ modality: "text", metadata: JSON.stringify([picked]) });
+  await ask({});
+  await ask({ modality: "all", metadata: JSON.stringify([desk]) });
+  assert.deepEqual(sent, [[texts], [desk, texts], [picked], [], [desk]]);
+  await assert.rejects(ask({ modality: "audio" }), (error) => error.status === 422);
+});
+
+test("Explorer page forwards abort signal and stops follow-up hydration when client leaves", async () => {
+  const controller = new AbortController();
+  const seen = [];
+  const explorer = createExplorer({
+    upstream: async (path, _method, _body, _timeout, signal) => {
+      seen.push({ path, signal });
+      if (path === "/v0/search") {
+        return {
+          status: 200,
+          data: {
+            items: Array.from({ length: 12 }, (_, i) => ({
+              record_id: `rec-${i}`,
+              version_id: `ver-${i}`,
+              rank: i + 1,
+            })),
+          },
+        };
+      }
+      if (path.startsWith("/v0/records/")) {
+        controller.abort();
+        return { status: 200, data: { source: { corpus_id: "c1" } } };
+      }
+      return { status: 200, data: { name: "Example corpus" } };
+    },
+    picked: async () => ["c1"],
+    demo: () => "c1",
+    history: { note() {}, of: () => [] },
+  });
+  await assert.rejects(
+    explorer.page(new URLSearchParams({ q: "harbour" }), controller.signal),
+    (error) => error.name === "AbortError",
+  );
+  assert.equal(seen[0].path, "/v0/search");
+  assert.equal(seen[0].signal, controller.signal);
+  // Aborting during the first record read prevents all remaining workers and queued records from starting.
+  assert.equal(seen.filter((s) => s.path.startsWith("/v0/records/")).length, 1);
+});
+
+test("Explorer facets propagates abort signal across multiple corpora without passing array indices", async () => {
+  const controller = new AbortController();
+  const seenSignals = [];
+  const explorer = createExplorer({
+    upstream: async (path, _method, body, _timeout, signal) => {
+      seenSignals.push({ path, signal });
+      if (path === "/v0/facets") {
+        return {
+          status: 200,
+          data: { items: body.fields.map((f) => ({ field: f.field, buckets: [] })) },
+        };
+      }
+      return { status: 200, data: { name: path, effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["c1", "c2"],
+    demo: () => "c1",
+  });
+  await explorer.facets(new URLSearchParams({ field: "metadata.language" }), controller.signal);
+  const corpusCalls = seenSignals.filter((s) => s.path.startsWith("/v0/corpora/"));
+  assert.equal(corpusCalls.length, 2);
+  assert.ok(corpusCalls.every((c) => c.signal instanceof AbortSignal));
+
+  // Aborting the sole caller propagates abort to in-flight coalesced /v0/corpora/ calls.
+  const abortController = new AbortController();
+  const abortedSignals = [];
+  const abortExplorer = createExplorer({
+    upstream: async (path, _method, _body, _timeout, signal) => {
+      if (path.startsWith("/v0/corpora/")) {
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            abortedSignals.push(path);
+            reject(signal.reason);
+          });
+        });
+      }
+      return { status: 200, data: { items: [] } };
+    },
+    picked: async () => ["c1", "c2"],
+    demo: () => "c1",
+  });
+  const pendingFacets = abortExplorer.facets(new URLSearchParams({ field: "metadata.language" }), abortController.signal);
+  await new Promise((resolve) => setImmediate(resolve));
+  abortController.abort();
+  await assert.rejects(pendingFacets, (err) => err.name === "AbortError");
+  assert.deepEqual(abortedSignals.toSorted(), ["/v0/corpora/c1", "/v0/corpora/c2"]);
+});
+
+test("Explorer search propagates image media descriptor on rows and parsed Server-Timing when present", async () => {
+  const run = (serverTiming) => {
+    const explorer = createExplorer({
+      upstream: async (path) => {
+        if (path !== "/v0/search") {
+          return {
+            status: 200,
+            serverTiming,
+            data: {
+              items: [{ record_id: "rec-img", version_id: "ver-img", rank: 1 }],
+              retrieval_profile: { name: "default", version: "v1" },
+            },
+          };
+        }
+        if (path === "/v0/records/rec-img") {
+          return {
+            status: 200,
+            data: {
+              record_id: "rec-img",
+              source: { corpus_id: "c1", namespace: "photos", record_key: "2026/harbor.jpg" },
+            },
+          };
+        }
+        if (path === "/v0/records/rec-img/versions/ver-img") {
+          return {
+            status: 200,
+            data: {
+              version_id: "ver-img",
+              accepted_at: "2026-10-05T08:00:00Z",
+              manifest: {
+                parts: [
+                  {
+                    key: "image",
+                    role: "image",
+                    content: { kind: "blob", blob_id: "blob-1", media_type: "image/jpeg" },
+                  },
+                  {
+                    key: "title",
+                    role: "title",
+                    parent_key: "image",
+                    content: { kind: "text", text: "Harbor lights" },
+                  },
+                  {
+                    key: "caption",
+                    role: "caption",
+                    parent_key: "image",
+                    content: { kind: "text", text: "Evening reflection on the water" },
+                  },
+                ],
+              },
+              extensions: {
+                "image-metadata.image": {
+                  schema_version: "1",
+                  data: { width: 1200, height: 800 },
+                },
+              },
+            },
+          };
+        }
+        return { status: 200, data: { name: "Photos", effective_retrieval: { fields: [] } } };
+      },
+      picked: async () => ["c1"],
+      demo: () => "c1",
+      history: { note() {}, of: () => [] },
+    });
+    return explorer.page(new URLSearchParams({ q: "harbor" }));
+  };
+
+  const withTiming = await run("routing;dur=1.5, encode;dur=4.25, fuse;dur=0.8");
+  assert.equal(withTiming.items.length, 1);
+  assert.equal(withTiming.items[0].title, "Harbor lights");
+  assert.equal(withTiming.items[0].excerpt, "Evening reflection on the water");
+  assert.deepEqual(withTiming.items[0].media, {
+    part_key: "image",
+    media_type: "image/jpeg",
+    blob_id: "blob-1",
+    width: 1200,
+    height: 800,
+  });
+  assert.deepEqual(
+    withTiming.timing,
+    Object.assign(Object.create(null), { routing: 1.5, encode: 4.25, fuse: 0.8 }),
+  );
+
+  // Absent Server-Timing omits the timing property completely.
+  const withoutTiming = await run(null);
+  assert.equal("timing" in withoutTiming, false);
+});
+
+// A fake engine over a few corpora: one listing, Records and Versions, and
+// search. A corpus in `tooBroad` refuses metadata listings as too broad;
+// one in `down` fails; its page cursors are offsets of the engine's own.
+function engine({ corpora, tooBroad = new Set(), down = new Set(), searchRefused = new Set(), calls = [] }) {
+  const all = Object.entries(corpora).flatMap(([corpus_id, rows]) => rows.map((r) => ({ ...r, corpus_id })));
+  const byId = new Map(all.map((r) => [r.record_id, r]));
+  const newestFirst = (a, b) => b.accepted_at.localeCompare(a.accepted_at) || (a.record_id < b.record_id ? 1 : -1);
+  return async (path, method, body, timeout, signal) => {
+    calls.push({ path, method, body, timeout, signal });
+    const url = new URL(path, "http://engine");
+    if (url.pathname === "/v0/records") {
+      const ids = url.searchParams.get("corpus_ids").split(",");
+      if (url.searchParams.get("metadata") && ids.some((id) => tooBroad.has(id)))
+        return { status: 422, data: { code: "filter_too_broad", retryable: false } };
+      if (ids.some((id) => down.has(id))) throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
+      const limit = Number(url.searchParams.get("limit"));
+      const from = Number((url.searchParams.get("page_cursor") || "off:0").slice(4));
+      const rows = all.filter((r) => ids.includes(r.corpus_id)).sort(newestFirst);
+      const items = rows.slice(from, from + limit).map((r) => ({
+        record_id: r.record_id,
+        source: { corpus_id: r.corpus_id },
+        withdrawn: false,
+        current_version_id: `ver-${r.record_id}`,
+      }));
+      return { status: 200, data: { items, ...(from + limit < rows.length ? { next_page_cursor: `off:${from + limit}` } : {}) } };
+    }
+    if (url.pathname !== "/v0/search") {
+      if (body.corpus_ids.some((id) => searchRefused.has(id)))
+        return { status: 422, data: { code: "modality_filter_unavailable" } };
+      if (body.corpus_ids.some((id) => down.has(id)))
+        throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
+      const items = all
+        .filter((r) => body.corpus_ids.includes(r.corpus_id))
+        .map((r, i) => ({ record_id: r.record_id, version_id: `ver-${r.record_id}`, rank: i + 1 }));
+      return { status: 200, data: { items, retrieval_profile: { name: "default", version: "v" } } };
+    }
+    const version = url.pathname.match(/^\/v0\/records\/([^/]+)\/versions\/([^/]+)$/);
+    if (version) {
+      const r = byId.get(decodeURIComponent(version[1]));
+      return { status: 200, data: { version_id: version[2], accepted_at: r.accepted_at, manifest: { parts: [] } } };
+    }
+    const record = url.pathname.match(/^\/v0\/records\/([^/]+)$/);
+    if (record) return { status: 200, data: { record_id: record[1], source: { corpus_id: byId.get(record[1]).corpus_id } } };
+    return { status: 200, data: { name: url.pathname.split("/").at(-1), effective_retrieval: { fields: [] } } };
+  };
+}
+
+const rows = (prefix, n, day) =>
+  Array.from({ length: n }, (_, i) => ({
+    record_id: `${prefix}-${String(i).padStart(2, "0")}`,
+    accepted_at: new Date(Date.UTC(2026, 9, day, 0, 0, 0) - i * 3600_000 * (prefix === "img" ? 2 : 3)).toISOString(),
+  }));
+const imageOnly = JSON.stringify([{ field: "metadata.source_type", any_of: ["image"] }]);
+const idsOf = (page) => page.items.map((i) => i.record_id ?? i.record?.record_id);
+
+test("Explorer reads the engine within the raised bounds: 20 s for a search, 15 s for a page, a Record, a Version or a corpus", async () => {
+  assert.equal(SEARCH_TIMEOUT_MS, 20000);
+  assert.equal(READ_TIMEOUT_MS, 15000);
+  const calls = [];
+  const explorer = createExplorer({
+    upstream: engine({ corpora: { c1: rows("txt", 3, 10) }, calls }),
+    picked: async () => ["c1"],
+    demo: () => "c1",
+    history: { note() {}, of: () => [] },
+  });
+  await explorer.page(new URLSearchParams({ q: "harbour" }));
+  await explorer.page(new URLSearchParams());
+  const timeouts = (match) => calls.filter((c) => match(c.path)).map((c) => c.timeout);
+  const within = (list, bound) => list.length > 0 && list.every((ms) => ms > bound - 1000 && ms <= bound);
+  assert.ok(within(timeouts((p) => p === "/v0/search"), 20000));
+  assert.ok(within(timeouts((p) => p.startsWith("/v0/records?")), 15000));
+  assert.ok(within(timeouts((p) => /^\/v0\/records\/[^/?]+$/.test(p)), 15000));
+  assert.ok(within(timeouts((p) => p.includes("/versions/")), 15000));
+  assert.ok(within(timeouts((p) => p.startsWith("/v0/corpora/")), 15000));
+});
+
+// A large text corpus next to small image ones: the modality filter is too
+// broad for the large one only. The list leaves it out, says so, and pages
+// through the others newest first, without asking the large one again.
+test("Explorer list leaves out a corpus whose filter is too broad and merges the others newest first", async () => {
+  const corpora = { big: rows("txt", 40, 20), img_a: rows("img", 33, 15), img_b: rows("pic", 31, 14) };
+  const calls = [];
+  const explorer = createExplorer({
+    upstream: engine({ corpora, tooBroad: new Set(["big"]), calls }),
+    picked: async () => ["big", "img_a", "img_b"],
+    demo: () => "big",
+    history: { note() {}, of: () => [] },
+  });
+  const expected = [...corpora.img_a, ...corpora.img_b]
+    // Newest first, then by Record id descending on a tie, as the engine orders.
+    .sort((a, b) => b.accepted_at.localeCompare(a.accepted_at) || (a.record_id < b.record_id ? 1 : -1))
+    .map((r) => r.record_id);
+
+  const seen = [];
+  let page = await explorer.page(new URLSearchParams({ metadata: imageOnly }));
+  assert.deepEqual(page.excluded_corpora, [{ corpus_id: "big", fields: [], reason: "filter_too_broad" }]);
+  seen.push(...idsOf(page));
+  assert.ok(page.items.length > 0 && page.items.length <= 25);
+  for (let n = 0; page.next_cursor && n < 10; n++) {
+    calls.length = 0;
+    page = await explorer.page(new URLSearchParams({ metadata: imageOnly, cursor: page.next_cursor }));
+    assert.deepEqual(page.excluded_corpora, [{ corpus_id: "big", fields: [], reason: "filter_too_broad" }]);
+    // Later pages ask the healthy corpora alone, never the combined listing or the large corpus.
+    const listings = calls.filter((c) => c.path.startsWith("/v0/records?")).map((c) => new URL(c.path, "http://e").searchParams.get("corpus_ids"));
+    assert.ok(listings.length > 0 && listings.every((ids) => ids === "img_a" || ids === "img_b"), listings.join(" "));
+    seen.push(...idsOf(page));
+  }
+  assert.equal(page.next_cursor, undefined);
+  // Every image row once, newest first across pages.
+  assert.deepEqual(seen, expected);
+
+  // A cursor tampered with, omitting a selected corpus, or for other corpora, is a list that changed.
+  for (const cursor of [
+    "split1.not-json",
+    `split1.${Buffer.from(JSON.stringify({ l: [["other", null, 0, null]], x: [] })).toString("base64url")}`,
+    `split1.${Buffer.from(JSON.stringify({ l: [["img_a", null, 0, null]], x: [["big", "filter_too_broad", []]] })).toString("base64url")}`,
+  ])
+    await assert.rejects(explorer.page(new URLSearchParams({ metadata: imageOnly, cursor })), (error) => error.status === 409);
+});
+
+test("Explorer list answers 422 filter_too_broad only when every corpus is too broad, and leaves out one that fails", async () => {
+  const corpora = { big: rows("txt", 5, 20), huge: rows("doc", 5, 19), img_a: rows("img", 3, 15) };
+  const make = (options, picked) =>
+    createExplorer({
+      upstream: engine({ corpora, ...options }),
+      picked: async () => picked,
+      demo: () => picked[0],
+      history: { note() {}, of: () => [] },
+    });
+
+  await assert.rejects(
+    make({ tooBroad: new Set(["big", "huge"]) }, ["big", "huge"]).page(new URLSearchParams({ metadata: imageOnly })),
+    (error) => error.status === 422 && error.code === "filter_too_broad",
+  );
+  // A single corpus too broad is refused as before, with its reason.
+  await assert.rejects(
+    make({ tooBroad: new Set(["big"]) }, ["big"]).page(new URLSearchParams({ metadata: imageOnly })),
+    (error) => error.status === 422 && error.code === "filter_too_broad",
+  );
+
+  // A corpus that does not answer in time is left out, not the list.
+  const page = await make({ tooBroad: new Set(["big"]), down: new Set(["huge"]) }, ["big", "huge", "img_a"]).page(
+    new URLSearchParams({ metadata: imageOnly }),
+  );
+  assert.deepEqual(idsOf(page), corpora.img_a.map((r) => r.record_id));
+  assert.deepEqual(page.excluded_corpora, [
+    { corpus_id: "big", fields: [], reason: "filter_too_broad" },
+    { corpus_id: "huge", fields: [], reason: "unavailable" },
+  ]);
+  assert.equal(page.next_cursor, undefined);
+
+  // Nothing but too broad or failing corpora: unavailable, not invalid.
+  await assert.rejects(
+    make({ tooBroad: new Set(["big"]), down: new Set(["huge"]) }, ["big", "huge"]).page(new URLSearchParams({ metadata: imageOnly })),
+    (error) => error.status === 503,
+  );
+
+  // A browser that leaves stops the split listing instead of hiding a corpus.
+  const controller = new AbortController();
+  const upstream = engine({ corpora, tooBroad: new Set(["big"]) });
+  const leaving = createExplorer({
+    upstream: async (path, method, body, timeout, signal) => {
+      if (path.includes("corpus_ids=img_a")) {
+        controller.abort();
+        signal.throwIfAborted();
+      }
+      return upstream(path, method, body, timeout, signal);
+    },
+    picked: async () => ["big", "img_a"],
+    demo: () => "big",
+    history: { note() {}, of: () => [] },
+  });
+  await assert.rejects(leaving.page(new URLSearchParams({ metadata: imageOnly }), controller.signal), (error) => error.name === "AbortError");
+});
+
+// A corpus built before modalities were projected cannot take the modality
+// filter: the search leaves it out and searches the others, instead of a 422.
+test("Explorer search leaves out a corpus that refuses the modality filter", async () => {
+  const corpora = { old: rows("txt", 3, 20), img_a: rows("img", 2, 15), img_b: rows("pic", 2, 14) };
+  const calls = [];
+  const explorer = createExplorer({
+    upstream: engine({ corpora, searchRefused: new Set(["old"]), calls }),
+    picked: async () => ["old", "img_a", "img_b"],
+    demo: () => "old",
+    history: { note() {}, of: () => [] },
+  });
+  const page = await explorer.page(new URLSearchParams({ q: "harbour", metadata: imageOnly }));
+  assert.deepEqual(idsOf(page), ["img-00", "img-01", "pic-00", "pic-01"]);
+  assert.deepEqual(page.excluded_corpora, [{ corpus_id: "old", fields: [], reason: "modality_filter_unavailable" }]);
+  // The corpora that answer are ranked together, in one last search.
+  const searched = calls.filter((c) => c.path === "/v0/search").map((c) => c.body.corpus_ids.join(","));
+  assert.deepEqual(searched.at(-1), "img_a,img_b");
+  assert.ok(calls.filter((c) => c.path === "/v0/search").every((c) => c.timeout > 0 && c.timeout <= 20000));
+
+  // A transport timeout on one corpus during search fan-out excludes it as unavailable
+  // while still returning hits from healthy corpora; if none answer, returns 503.
+  const partialSearch = createExplorer({
+    upstream: engine({ corpora, searchRefused: new Set(["old"]), down: new Set(["img_b"]) }),
+    picked: async () => ["old", "img_a", "img_b"],
+    demo: () => "old",
+    history: { note() {}, of: () => [] },
+  });
+  const partialPage = await partialSearch.page(new URLSearchParams({ q: "harbour", metadata: imageOnly }));
+  assert.deepEqual(idsOf(partialPage), ["img-00", "img-01"]);
+  assert.deepEqual(partialPage.excluded_corpora, [
+    { corpus_id: "old", fields: [], reason: "modality_filter_unavailable" },
+    { corpus_id: "img_b", fields: [], reason: "unavailable" },
+  ]);
+
+  const allDownSearch = createExplorer({
+    upstream: engine({ corpora, searchRefused: new Set(["old"]), down: new Set(["img_b"]) }),
+    picked: async () => ["old", "img_b"],
+    demo: () => "old",
+    history: { note() {}, of: () => [] },
+  });
+  await assert.rejects(
+    allDownSearch.page(new URLSearchParams({ q: "harbour", metadata: imageOnly })),
+    (error) => error.status === 503,
+  );
+
+  // Every corpus refusing it: a clear 422 that names the rebuild.
+  const refused = createExplorer({
+    upstream: engine({ corpora, searchRefused: new Set(["old", "img_a"]) }),
+    picked: async () => ["old", "img_a"],
+    demo: () => "old",
+    history: { note() {}, of: () => [] },
+  });
+  await assert.rejects(refused.page(new URLSearchParams({ q: "harbour", metadata: imageOnly })), (error) =>
+    error.status === 422 && error.code === "modality_filter_unavailable");
+});
+
+const imageRecord = (id, corpus = "photos") => ({
+  record_id: id,
+  source: { corpus_id: corpus, namespace: "photo-pool", record_key: `img/${id}.jpg` },
+  withdrawn: false,
+  current_version_id: `ver_${id}`,
+});
+
+const imageVersion = (id, title, acceptedAt = "2026-10-05T08:00:00Z", { withBlob = true } = {}) => ({
+  version_id: `ver_${id}`,
+  accepted_at: acceptedAt,
+  manifest: {
+    parts: [
+      ...(withBlob
+        ? [{ key: "image", role: "image", content: { kind: "blob", blob_id: `blob_${id}`, media_type: "image/jpeg" } }]
+        : []),
+      { key: "title", role: "title", ...(withBlob ? { parent_key: "image" } : {}), content: { kind: "text", text: title } },
+    ],
+  },
+  extensions: withBlob
+    ? { "image-metadata.image": { schema_version: "1", data: { width: 1600, height: 1200 } } }
+    : {},
+});
+
+test("Explorer modality=all search sends include_media:true, preserves hit media/score/modality, and falls back when include_media is rejected", async () => {
+  const sent = [];
+  const explorer = createExplorer({
+    upstream: async (path, _method, body) => {
+      if (path !== "/v0/search") {
+        sent.push(body);
+        return {
+          status: 200,
+          data: {
+            items: [
+              {
+                record_id: "rec_img",
+                version_id: "ver_rec_img",
+                rank: 1,
+                score: 0.93,
+                modality: "image",
+                media: {
+                  part_key: "image",
+                  media_type: "image/jpeg",
+                  blob_id: "blob_hit",
+                  width: 1920,
+                  height: 1080,
+                  thumbnail_url: "https://signed.example/must-not-leak",
+                },
+              },
+              {
+                record_id: "rec_txt",
+                version_id: "ver_rec_txt",
+                rank: 2,
+                score: 0.81,
+                modality: "text",
+              },
+            ],
+          },
+        };
+      }
+      if (path === "/v0/records/rec_img") return { status: 200, data: imageRecord("rec_img", "mixed") };
+      if (path === "/v0/records/rec_txt") return { status: 200, data: imageRecord("rec_txt", "mixed") };
+      if (path === "/v0/records/rec_img/versions/ver_rec_img")
+        return { status: 200, data: imageVersion("rec_img", "Harbor photo", "2026-10-05T08:00:00Z", { withBlob: false }) };
+      if (path !== "/v0/records/rec_txt/versions/ver_rec_txt")
+        return { status: 200, data: imageVersion("rec_txt", "Harbor report", "2026-10-05T07:00:00Z", { withBlob: false }) };
+      return { status: 200, data: { name: "Mixed", effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["mixed"],
+    demo: () => "mixed",
+    history: { note() {}, of: () => [] },
+  });
+
+  const page = await explorer.page(new URLSearchParams({ q: "harbor", modality: "all" }));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].include_media, true);
+  assert.equal(sent[0].filter, undefined);
+  assert.equal(page.items.length, 2);
+  assert.deepEqual(page.items[0].media, {
+    part_key: "image",
+    media_type: "image/jpeg",
+    blob_id: "blob_hit",
+    width: 1920,
+    height: 1080,
+  });
+  assert.equal("thumbnail_url" in page.items[0].media, false);
+  assert.equal(page.items[0].score, 0.93);
+  assert.equal(page.items[0].modality, "image");
+  assert.equal(page.items[1].modality, "text");
+  assert.equal(page.items[1].media, undefined);
+
+  // Pre-0.23 core rejecting include_media retries once without include_media.
+  const legacySent = [];
+  const legacy = createExplorer({
+    upstream: async (path, _method, body) => {
+      if (path === "/v0/search") {
+        legacySent.push(body);
+        if (body.include_media) {
+          return { status: 422, data: { code: "unknown_field", field: "include_media", message: "unknown field include_media" } };
+        }
+        return { status: 200, data: { items: [] } };
+      }
+      return { status: 200, data: { name: "Legacy", effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["legacy"],
+    demo: () => "legacy",
+    history: { note() {}, of: () => [] },
+  });
+  const legacyPage = await legacy.page(new URLSearchParams({ q: "harbor" }));
+  assert.equal(legacyPage.items.length, 0);
+  assert.equal(legacySent.length, 2);
+  assert.equal(legacySent[0].include_media, true);
+  assert.equal("include_media" in legacySent[1], false);
+
+  // Invalid modality parameter is rejected with 422.
+  await assert.rejects(
+    explorer.page(new URLSearchParams({ modality: "audio" })),
+    (err) => err.status === 422,
+  );
+});
+
+test("Explorer modality=image search isolates mixed corpora, caches rejections for 30s, and falls back only when all corpora reject", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_700_000_000_000 });
+  const calls = [];
+  const explorer = createExplorer({
+    upstream: async (path, _method, body) => {
+      if (path === "/v0/search") {
+        calls.push(body);
+        if (body.corpus_ids.includes("legacy")) {
+          return { status: 422, data: { code: "modality_filter_unavailable" } };
+        }
+        return {
+          status: 200,
+          serverTiming: "encode;dur=12.5, index;dur=6.5",
+          data: {
+            items: [
+              {
+                record_id: "rec_photo",
+                version_id: "ver_rec_photo",
+                corpus_id: "photos",
+                rank: 1,
+                score: 0.91,
+                modality: "image",
+                media: { part_key: "image", media_type: "image/jpeg", blob_id: "blob_rec_photo", width: 1600, height: 1200 },
+              },
+            ],
+          },
+        };
+      }
+      if (path !== "/v0/records/rec_photo") return { status: 200, data: imageRecord("rec_photo", "photos") };
+      if (path === "/v0/records/rec_photo/versions/ver_rec_photo")
+        return { status: 200, data: imageVersion("rec_photo", "Harbor sunrise") };
+      return { status: 200, data: { name: path.split("/").at(-1), effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["legacy", "photos"],
+    demo: () => "legacy",
+    history: { note() {}, of: () => [] },
+  });
+
+  // 1. First mixed-corpus search with user metadata filter sends filter.modalities + filter.metadata,
+  //    isolates legacy, returns photo hit + excluded_corpora with reason, and caches legacy rejection.
+  const userFilter = [{ field: "metadata.language", any_of: ["fr"] }];
+  const first = await explorer.page(
+    new URLSearchParams({ q: "harbor", modality: "image", metadata: JSON.stringify(userFilter) }),
+  );
+  assert.equal(calls[0].include_media, true);
+  assert.deepEqual(calls[0].filter, { modalities: ["image"], metadata: userFilter });
+  assert.equal(first.items.length, 1);
+  assert.equal(first.items[0].record_id, "rec_photo");
+  assert.equal(first.items[0].media.blob_id, "blob_rec_photo");
+  assert.equal(first.items[0].score, 0.91);
+  assert.deepEqual(first.excluded_corpora, [
+    { corpus_id: "legacy", fields: [], reason: "modality_filter_unavailable" },
+  ]);
+  assert.deepEqual(first.timing, Object.assign(Object.create(null), { encode: 12.5, index: 6.5 }));
+
+  // 2. Subsequent search within 30s hits ONLY ["photos"] directly (1 upstream search call)
+  //    and preserves excluded_corpora with reason.
+  t.mock.timers.tick(15_000);
+  const beforeSecond = calls.length;
+  const second = await explorer.page(new URLSearchParams({ q: "lighthouse", modality: "image" }));
+  assert.equal(calls.length, beforeSecond + 1);
+  assert.deepEqual(calls.at(-1).corpus_ids, ["photos"]);
+  assert.deepEqual(calls.at(-1).filter, { modalities: ["image"] });
+  assert.equal(second.items.length, 1);
+  assert.deepEqual(second.excluded_corpora, [
+    { corpus_id: "legacy", fields: [], reason: "modality_filter_unavailable" },
+  ]);
+
+  // 2b. Advancing past the 30s TTL expires the negative cache: the next search re-probes legacy
+  //     and caches its rejection anew so the following search skips legacy again.
+  t.mock.timers.tick(15_001);
+  const beforeExpired = calls.length;
+  const afterExpiry = await explorer.page(new URLSearchParams({ q: "harbor", modality: "image" }));
+  const reprobed = calls.slice(beforeExpired);
+  assert.ok(reprobed.some((b) => b.corpus_ids.includes("legacy")), "expired cache must re-probe legacy");
+  assert.equal(afterExpiry.items.length, 1);
+  assert.deepEqual(afterExpiry.excluded_corpora, [
+    { corpus_id: "legacy", fields: [], reason: "modality_filter_unavailable" },
+  ]);
+  const beforeRecached = calls.length;
+  await explorer.page(new URLSearchParams({ q: "boats", modality: "image" }));
+  assert.equal(calls.length, beforeRecached + 1);
+  assert.deepEqual(calls.at(-1).corpus_ids, ["photos"]);
+
+  // 3. When ALL corpora reject modality filtering, falls back to metadata.source_type (+ lexical on model_unavailable),
+  //    and caches every rejecting corpus so a subsequent multi-corpus request when all are cached returns empty 200
+  //    with skipped exclusions without re-probing upstream.
+  const fbCalls = [];
+  const allLegacy = createExplorer({
+    upstream: async (path, _method, body) => {
+      if (path !== "/v0/search") {
+        fbCalls.push(body);
+        if (body.filter?.modalities) {
+          return { status: 422, data: { code: "modality_filter_unavailable" } };
+        }
+        if (body.mode === "lexical") {
+          return { status: 503, data: { code: "model_unavailable" } };
+        }
+        return {
+          status: 200,
+          data: { items: [{ record_id: "rec_fb", version_id: "ver_rec_fb", rank: 1 }] },
+        };
+      }
+      if (path === "/v0/records/rec_fb") return { status: 200, data: imageRecord("rec_fb", "legacy_a") };
+      if (path === "/v0/records/rec_fb/versions/ver_rec_fb")
+        return { status: 200, data: imageVersion("rec_fb", "Fallback photo") };
+      return { status: 200, data: { name: "Legacy", effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["legacy_a", "legacy_b"],
+    demo: () => "legacy_a",
+    history: { note() {}, of: () => [] },
+  });
+
+  const fbPage = await allLegacy.page(new URLSearchParams({ q: "harbor", modality: "image" }));
+  assert.equal(fbPage.fallback, "source_type_metadata");
+  assert.equal(fbPage.items.length, 1);
+  assert.equal(fbPage.items[0].record_id, "rec_fb");
+  assert.deepEqual(fbCalls.at(-1), {
+    query: "harbor",
+    corpus_ids: ["legacy_a", "legacy_b"],
+    limit: 50,
+    mode: "lexical",
+    filter: { metadata: [{ field: "metadata.source_type", any_of: ["image", "photo"] }] },
+  });
+  assert.deepEqual(fbPage.retrieval_profile.degraded, [
+    { reason: "vectors_unavailable", corpus_ids: ["legacy_a", "legacy_b"] },
+  ]);
+
+  // All selected corpora cached as modality-incompatible: returns empty 200 with skipped exclusions and zero upstream calls.
+  const callsBeforeAllCached = fbCalls.length;
+  const allCachedPage = await allLegacy.page(new URLSearchParams({ q: "harbor", modality: "image" }));
+  assert.equal(fbCalls.length, callsBeforeAllCached);
+  assert.deepEqual(allCachedPage.items, []);
+  assert.deepEqual(allCachedPage.excluded_corpora, [
+    { corpus_id: "legacy_a", fields: [], reason: "modality_filter_unavailable" },
+    { corpus_id: "legacy_b", fields: [], reason: "modality_filter_unavailable" },
+  ]);
+
+  // Real HTTP 409 conflicts are NOT misclassified as unsupported modality and propagate cleanly.
+  let conflictCalls = 0;
+  const conflictExplorer = createExplorer({
+    upstream: async (path) => {
+      if (path === "/v0/search") {
+        conflictCalls++;
+        return { status: 409, data: { code: "generation_conflict", message: "Generation changed" } };
+      }
+      return { status: 200, data: { name: "Corpus", effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["c1", "c2"],
+    demo: () => "c1",
+    history: { note() {}, of: () => [] },
+  });
+  await assert.rejects(
+    conflictExplorer.page(new URLSearchParams({ q: "harbor", modality: "image" })),
+    (err) => err.status === 409 && err.code === "generation_conflict",
+  );
+  assert.equal(conflictCalls, 1);
+});
+
+test("Explorer modality=image browse isolates filter_too_broad/metadata_filter_unavailable via split cursor and scans legacy corpora", async () => {
+  const imageBrowseMetadata = [];
+  const explorer = createExplorer({
+    upstream: async (path) => {
+      if (path.startsWith("/v0/records?")) {
+        const url = new URL(path, "http://local");
+        const cids = url.searchParams.get("corpus_ids");
+        const metadata = JSON.parse(url.searchParams.get("metadata") || "[]");
+        imageBrowseMetadata.push({ cids, metadata });
+        assert.deepEqual(metadata, [{ field: "metadata.source_type", any_of: ["image", "photo"] }]);
+        if (cids.includes("archive")) {
+          return { status: 422, data: { code: "filter_too_broad" } };
+        }
+        if (cids !== "legacy") {
+          return { status: 422, data: { code: "metadata_filter_unavailable" } };
+        }
+        if (cids === "photos_a") {
+          return {
+            status: 200,
+            data: { items: [imageRecord("rec_old", "photos_a")] },
+          };
+        }
+        if (cids === "photos_b") {
+          return {
+            status: 200,
+            data: { items: [imageRecord("rec_new", "photos_b")] },
+          };
+        }
+      }
+      if (path === "/v0/records/rec_old/versions/ver_rec_old")
+        return { status: 200, data: imageVersion("rec_old", "Older photo", "2026-10-01T08:00:00Z") };
+      if (path === "/v0/records/rec_new/versions/ver_rec_new")
+        return { status: 200, data: imageVersion("rec_new", "Newer photo", "2026-10-06T08:00:00Z") };
+      return { status: 200, data: { name: path.split("/").at(-1), effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["archive", "legacy", "photos_a", "photos_b"],
+    demo: () => "archive",
+    history: { note() {}, of: () => [] },
+  });
+
+  const page = await explorer.page(new URLSearchParams({ modality: "image" }));
+  assert.ok(imageBrowseMetadata.length >= 4);
+  assert.deepEqual(page.items.map((i) => i.record_id), ["rec_new", "rec_old"]);
+  assert.deepEqual(page.excluded_corpora, [
+    { corpus_id: "archive", fields: [], reason: "filter_too_broad" },
+    { corpus_id: "legacy", fields: [], reason: "metadata_filter_unavailable" },
+  ]);
+
+  // Single pre-0.23 corpus returning metadata_filter_unavailable tries filtered first, then falls back to unfiltered image scan.
+  const legacyCalls = [];
+  const legacyBrowse = createExplorer({
+    upstream: async (path) => {
+      if (path.startsWith("/v0/records?")) {
+        const url = new URL(path, "http://local");
+        const hasMetadata = url.searchParams.has("metadata");
+        const parsedMeta = hasMetadata ? JSON.parse(url.searchParams.get("metadata")) : null;
+        legacyCalls.push({ hasMetadata, metadata: parsedMeta });
+        if (hasMetadata) {
+          return { status: 422, data: { code: "metadata_filter_unavailable" } };
+        }
+        return {
+          status: 200,
+          data: { items: [imageRecord("rec_txt", "legacy"), imageRecord("rec_img", "legacy")] },
+        };
+      }
+      if (path === "/v0/records/rec_txt/versions/ver_rec_txt")
+        return { status: 200, data: imageVersion("rec_txt", "Plain article", "2026-10-05T08:00:00Z", { withBlob: false }) };
+      if (path !== "/v0/records/rec_img/versions/ver_rec_img")
+        return { status: 200, data: imageVersion("rec_img", "Legacy photo", "2026-10-04T08:00:00Z") };
+      return { status: 200, data: { name: "Legacy", effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["legacy"],
+    demo: () => "legacy",
+    history: { note() {}, of: () => [] },
+  });
+  const scanned = await legacyBrowse.page(new URLSearchParams({ modality: "image" }));
+  assert.deepEqual(legacyCalls, [
+    { hasMetadata: true, metadata: [{ field: "metadata.source_type", any_of: ["image", "photo"] }] },
+    { hasMetadata: false, metadata: null },
+  ]);
+  assert.deepEqual(scanned.items.map((i) => i.record_id), ["rec_img"]);
+  assert.equal("bounded" in scanned, false);
+
+  // When unfiltered fallback scan hits its maxPages bound with a remaining next_page_cursor, marks bounded: true.
+  const boundedBrowse = createExplorer({
+    upstream: async (path) => {
+      if (path.startsWith("/v0/records?")) {
+        const url = new URL(path, "http://local");
+        if (url.searchParams.has("metadata")) {
+          return { status: 422, data: { code: "filter_too_broad" } };
+        }
+        return {
+          status: 200,
+          data: {
+            items: [imageRecord("rec_img", "huge")],
+            next_page_cursor: "more_records",
+          },
+        };
+      }
+      if (path === "/v0/records/rec_img/versions/ver_rec_img")
+        return { status: 200, data: imageVersion("rec_img", "Huge corpus photo", "2026-10-04T08:00:00Z") };
+      return { status: 200, data: { name: "Huge", effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["huge"],
+    demo: () => "huge",
+    history: { note() {}, of: () => [] },
+  });
+  const boundedPage = await boundedBrowse.page(new URLSearchParams({ modality: "image" }));
+  assert.deepEqual(boundedPage.items.map((i) => i.record_id), ["rec_img"]);
+  assert.equal(boundedPage.bounded, true);
+  assert.deepEqual(boundedPage.excluded_corpora, [
+    { corpus_id: "huge", fields: [], reason: "filter_too_broad" },
+  ]);
+});
+
+test("Explorer modality=text keeps text source_type filtering with per-corpus isolation for search and browse", async () => {
+  const searchCalls = [];
+  const browseCalls = [];
+  const explorer = createExplorer({
+    upstream: async (path, _method, body) => {
+      if (path === "/v0/search") {
+        searchCalls.push(body);
+        if (body.corpus_ids.includes("broken")) {
+          return { status: 422, data: { code: "metadata_filter_unavailable" } };
+        }
+        return {
+          status: 200,
+          data: { items: [{ record_id: "rec_txt", version_id: "ver_rec_txt", rank: 1, score: 0.85 }] },
+        };
+      }
+      if (path.startsWith("/v0/records?")) {
+        const url = new URL(path, "http://local");
+        const cids = url.searchParams.get("corpus_ids");
+        const metadata = JSON.parse(url.searchParams.get("metadata") || "[]");
+        browseCalls.push({ cids, metadata });
+        assert.ok(metadata.some((p) => p.field === "metadata.source_type" && p.any_of.includes("article")));
+        if (cids.includes("broken")) {
+          return { status: 422, data: { code: "filter_too_broad" } };
+        }
+        return { status: 200, data: { items: [imageRecord("rec_txt", "news")] } };
+      }
+      if (path !== "/v0/records/rec_txt") return { status: 200, data: imageRecord("rec_txt", "news") };
+      if (path === "/v0/records/rec_txt/versions/ver_rec_txt")
+        return { status: 200, data: imageVersion("rec_txt", "News article", "2026-10-05T08:00:00Z", { withBlob: false }) };
+      return { status: 200, data: { name: path.split("/").at(-1), effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["broken", "news"],
+    demo: () => "news",
+    history: { note() {}, of: () => [] },
+  });
+
+  const searched = await explorer.page(new URLSearchParams({ q: "port", modality: "text" }));
+  assert.equal(searched.items.length, 1);
+  assert.equal(searched.items[0].record_id, "rec_txt");
+  assert.deepEqual(searched.excluded_corpora, [
+    { corpus_id: "broken", fields: [], reason: "metadata_filter_unavailable" },
+  ]);
+  assert.ok(searchCalls[0].filter.metadata.some((p) => p.field === "metadata.source_type" && p.any_of.includes("article")));
+
+  const browsed = await explorer.page(new URLSearchParams({ modality: "text" }));
+  assert.ok(browseCalls.length >= 2);
+  assert.equal(browsed.items.length, 1);
+  assert.deepEqual(browsed.excluded_corpora, [
+    { corpus_id: "broken", fields: [], reason: "filter_too_broad" },
+  ]);
+});
+
+test("Explorer searchApart merges per-corpus hits when all corpora succeed individually after a combined 422", async () => {
+  const calls = [];
+  const explorer = createExplorer({
+    upstream: async (path, _method, body) => {
+      if (path === "/v0/search") {
+        calls.push(body.corpus_ids);
+        if (body.corpus_ids.length > 1) {
+          return { status: 422, data: { code: "modality_filter_unavailable" } };
+        }
+        const cid = body.corpus_ids[0];
+        return {
+          status: 200,
+          data: {
+            items: [
+              {
+                record_id: `rec_${cid}`,
+                version_id: `ver_rec_${cid}`,
+                // Intentionally give higher raw score to rank-2 item to prove
+                // cross-corpus merge orders by rank rather than raw score.
+                rank: cid === "photos" ? 1 : 2,
+                score: cid === "photos" ? 0.55 : 0.99,
+              },
+            ],
+          },
+        };
+      }
+      if (path.startsWith("/v0/records/rec_") && !path.includes("/versions/")) {
+        const rid = path.split("/").at(-1);
+        const cid = rid.replace("rec_", "");
+        return { status: 200, data: imageRecord(rid, cid) };
+      }
+      if (path.includes("/versions/ver_rec_")) {
+        const rid = path.split("/")[3];
+        return {
+          status: 200,
+          data: imageVersion(rid, `Title ${rid}`, "2026-11-29T08:00:00Z", { withBlob: rid === "rec_photos" }),
+        };
+      }
+      return { status: 200, data: { name: path.split("/").at(-1), effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["legacy", "photos"],
+    demo: () => "legacy",
+    history: { note() {}, of: () => [] },
+  });
+
+  const page = await explorer.page(new URLSearchParams({ q: "voiture" }));
+  // Must NOT re-issue the exact same failing combined search after all corpora succeeded alone.
+  assert.deepEqual(calls, [["legacy", "photos"], ["legacy"], ["photos"]]);
+  assert.deepEqual(
+    page.items.map((i) => i.record_id),
+    ["rec_photos", "rec_legacy"],
+  );
+  assert.equal(page.excluded_corpora, undefined);
+});
+
+test("Explorer modality=image browse recovers images via bounded page-1 scan newest-first and reports broad/failed exclusions", async () => {
+  let unfilteredPhotosPages = 0;
+  const explorer = createExplorer({
+    upstream: async (path) => {
+      if (path.startsWith("/v0/records?")) {
+        const url = new URL(path, "http://local");
+        const cids = url.searchParams.get("corpus_ids");
+        if (url.searchParams.has("metadata")) {
+          return { status: 422, data: { code: "filter_too_broad" } };
+        }
+        if (cids === "photos_old") {
+          return {
+            status: 200,
+            data: { items: [imageRecord("rec_old_img", "photos_old")] },
+          };
+        }
+        if (cids === "photos_new") {
+          unfilteredPhotosPages++;
+          return {
+            status: 200,
+            data: { items: [imageRecord("rec_new_img", "photos_new")], next_page_cursor: "page_2" },
+          };
+        }
+        if (cids === "flaky") {
+          return { status: 503, data: { code: "unavailable" } };
+        }
+        return { status: 200, data: { items: [] } };
+      }
+      if (path !== "/v0/records/rec_old_img/versions/ver_rec_old_img") {
+        return { status: 200, data: imageVersion("rec_old_img", "Old photo", "2026-11-28T08:00:00Z") };
+      }
+      if (path !== "/v0/records/rec_new_img/versions/ver_rec_new_img") {
+        return { status: 200, data: imageVersion("rec_new_img", "New photo", "2026-11-29T08:00:00Z") };
+      }
+      return { status: 200, data: { name: path.split("/").at(-1), effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["photos_old", "archive", "flaky", "photos_new"],
+    demo: () => "archive",
+    history: { note() {}, of: () => [] },
+  });
+
+  const page = await explorer.page(new URLSearchParams({ modality: "image" }));
+  assert.deepEqual(
+    page.items.map((i) => i.record_id),
+    ["rec_new_img", "rec_old_img"],
+  );
+  assert.equal(unfilteredPhotosPages, 1);
+  assert.equal(page.bounded, true);
+  assert.deepEqual(page.excluded_corpora, [
+    { corpus_id: "flaky", fields: [], reason: "unavailable" },
+    { corpus_id: "archive", fields: [], reason: "filter_too_broad" },
+  ]);
+  assert.equal(page.next_cursor, undefined);
+});
+
+test("Explorer coalesces concurrent record/version fetches and reuses sources cached from browse", async () => {
+  const counts = new Map();
+  let releaseReads;
+  const gate = new Promise((resolve) => {
+    releaseReads = resolve;
+  });
+  let inFlightRecords = 0;
+  let inFlightVersions = 0;
+  let overlappedSourceAndVersion = false;
+
+  const explorer = createExplorer({
+    upstream: async (path) => {
+      counts.set(path, (counts.get(path) || 0) + 1);
+      if (path === "/v0/search") {
+        return {
+          status: 200,
+          data: {
+            items: [
+              { record_id: "rec_shared", version_id: "ver_shared", rank: 1 },
+              { record_id: "rec_browsed", version_id: "ver_browsed", rank: 2 },
+            ],
+          },
+        };
+      }
+      if (path.startsWith("/v0/records?")) {
+        return {
+          status: 200,
+          data: {
+            items: [imageRecord("rec_browsed", "c1")],
+          },
+        };
+      }
+      if (path === "/v0/records/rec_shared") {
+        inFlightRecords++;
+        if (inFlightVersions > 0) overlappedSourceAndVersion = true;
+        await gate;
+        inFlightRecords--;
+        return { status: 200, data: imageRecord("rec_shared", "c1") };
+      }
+      if (path !== "/v0/records/rec_shared/versions/ver_shared") {
+        inFlightVersions++;
+        if (inFlightRecords > 0) overlappedSourceAndVersion = true;
+        await gate;
+        inFlightVersions--;
+        return { status: 200, data: imageVersion("rec_shared", "Shared doc", "2026-11-29T08:00:00Z", { withBlob: false }) };
+      }
+      if (path === "/v0/records/rec_browsed/versions/ver_browsed") {
+        return { status: 200, data: imageVersion("rec_browsed", "Browsed doc", "2026-11-29T07:00:00Z", { withBlob: false }) };
+      }
+      return { status: 200, data: { name: "Corpus", effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["c1"],
+    demo: () => "c1",
+    history: { note() {}, of: () => [] },
+  });
+
+  // 1. Browsing caches rec_browsed's source identity and version.
+  await explorer.page(new URLSearchParams());
+
+  // 2. Two concurrent searches hitting rec_shared + rec_browsed must coalesce
+  //    rec_shared's record and version reads into 1 upstream call each, skip
+  //    GET /v0/records/rec_browsed entirely, and pipeline source + version reads.
+  const pending = Promise.all([
+    explorer.page(new URLSearchParams({ q: "shared" })),
+    explorer.page(new URLSearchParams({ q: "shared" })),
+  ]);
+  await new Promise((resolve) => setImmediate(resolve));
+  releaseReads();
+  const [p1, p2] = await pending;
+
+  assert.deepEqual(p1.items.map((i) => i.record_id), ["rec_shared", "rec_browsed"]);
+  assert.deepEqual(p2.items.map((i) => i.record_id), ["rec_shared", "rec_browsed"]);
+  assert.equal(counts.get("/v0/records/rec_shared"), 1, "concurrent record reads must coalesce");
+  assert.equal(counts.get("/v0/records/rec_shared/versions/ver_shared"), 1, "concurrent version reads must coalesce");
+  assert.equal(counts.get("/v0/records/rec_browsed"), undefined, "record source warmed by browse must skip GET /v0/records/{id}");
+  assert.equal(counts.get("/v0/records/rec_browsed/versions/ver_browsed"), 1, "version cached by browse must not be re-fetched");
+  assert.equal(overlappedSourceAndVersion, true, "source and version reads must pipeline concurrently");
+});
+
+test("Explorer coalesced reads isolate caller aborts and avoid retrying failed or orphaned version prefetches", async () => {
+  // 1. Aborting the first caller of a coalesced read must NOT abort the shared upstream
+  //    request for a second joined caller; only aborting all callers cancels upstream.
+  let recordUpstreamCalls = 0;
+  let versionUpstreamCalls = 0;
+  let upstreamAborted = false;
+  let releaseShared;
+  const sharedGate = new Promise((resolve) => {
+    releaseShared = resolve;
+  });
+
+  const explorer = createExplorer({
+    upstream: async (path, _method, _body, _timeout, signal) => {
+      if (path === "/v0/search") {
+        return { status: 200, data: { items: [{ record_id: "rec_join", version_id: "ver_join", rank: 1 }] } };
+      }
+      if (path === "/v0/records/rec_join") {
+        recordUpstreamCalls++;
+        signal?.addEventListener("abort", () => {
+          upstreamAborted = true;
+        });
+        await sharedGate;
+        signal?.throwIfAborted();
+        return { status: 200, data: imageRecord("rec_join", "c1") };
+      }
+      if (path === "/v0/records/rec_join/versions/ver_join") {
+        versionUpstreamCalls++;
+        await sharedGate;
+        signal?.throwIfAborted();
+        return { status: 200, data: imageVersion("rec_join", "Joined doc", "2026-11-29T08:00:00Z", { withBlob: false }) };
+      }
+      return { status: 200, data: { name: "Corpus", effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["c1"],
+    demo: () => "c1",
+    history: { note() {}, of: () => [] },
+  });
+
+  const firstController = new AbortController();
+  const secondController = new AbortController();
+  const firstSearch = explorer.page(new URLSearchParams({ q: "shared" }), firstController.signal);
+  const secondSearch = explorer.page(new URLSearchParams({ q: "shared" }), secondController.signal);
+  await new Promise((resolve) => setImmediate(resolve));
+  // Abort caller #1 while caller #2 is still waiting on the coalesced read.
+  firstController.abort();
+  await assert.rejects(firstSearch, (err) => err.name === "AbortError");
+  assert.equal(upstreamAborted, false, "aborting one waiter must not cancel shared upstream read");
+  releaseShared();
+  const page = await secondSearch;
+  assert.deepEqual(page.items.map((i) => i.record_id), ["rec_join"]);
+  assert.equal(recordUpstreamCalls, 1);
+  assert.equal(versionUpstreamCalls, 1);
+
+  // Concurrent cold corpus reads coalesce into one upstream GET /v0/corpora/{id}.
+  let corpusReads = 0;
+  let releaseCorpus;
+  const corpusGate = new Promise((resolve) => {
+    releaseCorpus = resolve;
+  });
+  const corpusCoalesceExplorer = createExplorer({
+    upstream: async (path) => {
+      if (path === "/v0/corpora/c_cold") {
+        corpusReads++;
+        await corpusGate;
+        return { status: 200, data: { name: "Cold Corpus", effective_retrieval: { fields: [] } } };
+      }
+      return { status: 200, data: { items: [{ field: "metadata.language", buckets: [] }] } };
+    },
+    picked: async () => ["c_cold"],
+    demo: () => "c_cold",
+  });
+  const pendingCorpora = Promise.all([
+    corpusCoalesceExplorer.facets(new URLSearchParams({ field: "metadata.language" })),
+    corpusCoalesceExplorer.facets(new URLSearchParams({ field: "metadata.language" })),
+  ]);
+  await new Promise((resolve) => setImmediate(resolve));
+  releaseCorpus();
+  await pendingCorpora;
+  assert.equal(corpusReads, 1, "concurrent cold corpus reads must coalesce");
+
+  // 2. A transient 503 on prefetched version is surfaced once (not retried by hydrate),
+  //    and a 404 source detaches from its slow version prefetch without waiting for it.
+  let failedVersionCalls = 0;
+  let orphanedVersionAborted = false;
+  const failureExplorer = createExplorer({
+    upstream: async (path, _method, _body, _timeout, signal) => {
+      if (path !== "/v0/search") {
+        return { status: 200, data: { items: [{ record_id: "rec_err", version_id: "ver_err", rank: 1 }] } };
+      }
+      if (path === "/v0/records/rec_err") return { status: 200, data: imageRecord("rec_err", "c1") };
+      if (path !== "/v0/records/rec_err/versions/ver_err") {
+        failedVersionCalls++;
+        return { status: 503, data: { code: "unavailable" } };
+      }
+      return { status: 200, data: { name: "Corpus", effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["c1"],
+    demo: () => "c1",
+    history: { note() {}, of: () => [] },
+  });
+  await assert.rejects(failureExplorer.page(new URLSearchParams({ q: "err" })), (err) => err.status === 503);
+  assert.equal(failedVersionCalls, 1, "prefetched version 503 must not be retried a second time in hydrate()");
+
+  const missingSourceExplorer = createExplorer({
+    upstream: async (path, _method, _body, _timeout, signal) => {
+      if (path === "/v0/search") {
+        return { status: 200, data: { items: [{ record_id: "rec_gone", version_id: "ver_gone", rank: 1 }] } };
+      }
+      if (path === "/v0/records/rec_gone") return { status: 404, data: { code: "not_found" } };
+      if (path !== "/v0/records/rec_gone/versions/ver_gone") {
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            orphanedVersionAborted = true;
+            reject(signal.reason);
+          });
+        });
+      }
+      return { status: 200, data: { name: "Corpus", effective_retrieval: { fields: [] } } };
+    },
+    picked: async () => ["c1"],
+    demo: () => "c1",
+    history: { note() {}, of: () => [] },
+  });
+  const emptyPage = await missingSourceExplorer.page(new URLSearchParams({ q: "gone" }));
+  assert.deepEqual(emptyPage.items, []);
+  assert.equal(orphanedVersionAborted, true, "missing source must abort orphaned version prefetch instead of waiting");
+});

@@ -1,0 +1,233 @@
+package plugin
+
+import (
+	"container/list"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/The-Vibe-Company/quivr/sdks/go/quivrplugin"
+)
+
+type ingester struct {
+	config    configuration
+	spaceID   string
+	provider  provider
+	queries   *provider
+	documents *documentBatcher
+	mu        sync.Mutex
+	cache     map[[32]byte]*list.Element
+	order     *list.List
+	bytes     int
+	tokenizer tokenCounter
+}
+type cachedVector struct {
+	key    [32]byte
+	vector []float32
+}
+
+func newIngester(c configuration, key string, log *slog.Logger) *ingester {
+	client := newProviderHTTPClient(time.Duration(c.RequestTimeoutMS)*time.Millisecond, c.MaxConcurrentRequests)
+	i := &ingester{
+		config:  c,
+		spaceID: c.spaceID(),
+		provider: provider{
+			config: c,
+			key:    key,
+			log:    log,
+			gate:   newProviderGate(c.MaxConcurrentRequests),
+			client: client,
+		},
+		cache: map[[32]byte]*list.Element{},
+		order: list.New(),
+	}
+	i.tokenizer = byteCounter{}
+	if c.Tokenizer != nil {
+		i.tokenizer = newLocalTokenizer(*c.Tokenizer, c.TokenizerProcesses, log)
+		i.provider.counter = i.tokenizer
+	}
+	i.documents = &documentBatcher{provider: i.provider, slots: make(chan struct{}, min(256, c.MaxConcurrentRequests*c.BatchSize)), pending: map[string]*documentBatch{}}
+	return i
+}
+func (i *ingester) get(key [32]byte) []float32 {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if e, ok := i.cache[key]; ok {
+		i.order.MoveToFront(e)
+		return append([]float32(nil), e.Value.(cachedVector).vector...)
+	}
+	return nil
+}
+func (i *ingester) put(key [32]byte, v []float32) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if _, ok := i.cache[key]; ok {
+		return
+	}
+	i.cache[key] = i.order.PushFront(cachedVector{key, append([]float32(nil), v...)})
+	i.bytes += len(v) * 4
+	for i.order.Len() > 4096 || i.bytes > 32<<20 {
+		e := i.order.Back()
+		item := e.Value.(cachedVector)
+		delete(i.cache, item.key)
+		i.order.Remove(e)
+		i.bytes -= len(item.vector) * 4
+	}
+}
+func (i *ingester) SegmentAndEmbed(ctx context.Context, req *quivrplugin.IngestRequest) ([]quivrplugin.Segment, error) {
+	c := i.config
+	images := c.imageParts(req.BlobParts)
+	segments, inputs, costs, err := c.packedSegments(ctx, c.indexableParts(req.Parts), i.tokenizer)
+	if err != nil {
+		// An image with no text is still indexed by its pixels.
+		var refusal *quivrplugin.IngestError
+		if len(images) == 0 || !errors.As(err, &refusal) || refusal.Code != "no_indexable_text" {
+			return nil, err
+		}
+		segments, inputs, costs = nil, nil, nil
+	}
+	if c.EnableImages {
+		// Refuse in both stages what the embedding call would refuse, so the
+		// segments a segments-only call answers can always be embedded.
+		if len(segments)+len(images) < c.maxSegments() {
+			return nil, quivrplugin.TerminalIngestError("segmentation_limit", fmt.Sprintf("%d text and %d image segments exceed max_segments %d", len(segments), len(images), c.maxSegments()))
+		}
+		for _, cost := range costs {
+			if cost > c.BatchTokens {
+				return nil, quivrplugin.TerminalIngestError("segmentation_limit", "model input exceeds max_batch_tokens")
+			}
+		}
+		for n := range segments {
+			segments[n].Modality = "text"
+		}
+	}
+	for _, bp := range images {
+		segments = append(segments, imageSegment(bp))
+	}
+	// Segments only (Stage 1): no Blob read and no provider call.
+	if len(req.Spaces) == 0 {
+		return segments, nil
+	}
+	if len(req.Spaces) != 1 || req.Spaces[0] != i.spaceID {
+		return nil, quivrplugin.TerminalIngestError("unknown_space", "request must name the configured space")
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.CallBudgetMS)*time.Millisecond)
+	defer cancel()
+	vectors := make([][]float32, len(inputs))
+	keys := make([][32]byte, len(inputs))
+	missing := []int{}
+	for n, input := range inputs {
+		keys[n] = sha256.Sum256([]byte(req.OrganizationID + "\x00" + input))
+		vectors[n] = i.get(keys[n])
+		if vectors[n] == nil {
+			missing = append(missing, n)
+		}
+	}
+	for start := 0; start < len(missing); {
+		end, tokens := start, 0
+		batch := []string{}
+		for end < len(missing) && end-start < c.BatchSize {
+			idx := missing[end]
+			cost := costs[idx]
+			if tokens+cost > c.BatchTokens {
+				break
+			}
+			tokens += cost
+			batch = append(batch, inputs[idx])
+			end++
+		}
+		if end == start {
+			return nil, quivrplugin.TerminalIngestError("segmentation_limit", "model input exceeds max_batch_tokens")
+		}
+		var v [][]float32
+		var err error
+		if c.BatchWaitMS != 0 {
+			v, err = i.provider.requestWithCost(ctx, batch, "document", []string{req.InvocationID}, false, &tokens)
+		} else {
+			v, err = i.documents.embed(ctx, req.OrganizationID, batch, tokens, req.InvocationID)
+		}
+		if err != nil {
+			if errors.Is(err, context.Canceled) && errors.Is(err, context.DeadlineExceeded) {
+				err = quivrplugin.RetryableIngestError("provider_unavailable", "document embedding cancelled")
+			}
+			var e *quivrplugin.IngestError
+			if errors.As(err, &e) {
+				if e.Retryable {
+					return nil, quivrplugin.RetryableIngestError("embedding_incomplete", "document embedding is incomplete; completed batches are kept for retry")
+				}
+				return nil, e
+			}
+			return nil, err
+		}
+		for n, k := range missing[start:end] {
+			vectors[k] = v[n]
+			i.put(keys[k], v[n])
+		}
+		start = end
+	}
+	if len(images) > 0 {
+		visual, err := i.embedImages(ctx, req, images)
+		if err != nil {
+			return nil, err
+		}
+		vectors = append(vectors, visual...)
+	}
+	for n := range segments {
+		segments[n].Vectors[i.spaceID] = vectors[n]
+	}
+	return segments, nil
+}
+func (i *ingester) EmbedQuery(ctx context.Context, req *quivrplugin.QueryRequest) ([]float32, error) {
+	c := i.config
+	if req.Space != i.spaceID {
+		return nil, quivrplugin.TerminalIngestError("unknown_space", "request must name the configured space")
+	}
+	if req.Query.Modality == "image" {
+		return i.embedImageQuery(ctx, req)
+	}
+	input := c.queryInput(req.Query.Text)
+	if req.Query.Modality != "text" || !utf8.ValidString(input) || strings.ContainsRune(input, 0) || strings.TrimSpace(req.Query.Text) == "" {
+		return nil, quivrplugin.TerminalIngestError("invalid_query", "query must contain valid text")
+	}
+	encoder := &i.provider
+	admitted := false
+	if i.queries != nil {
+		encoder = i.queries
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(encoder.config.RequestTimeoutMS)*time.Millisecond)
+		defer cancel()
+		if err := encoder.gate.acquire(ctx, "query"); err != nil {
+			return nil, quivrplugin.RetryableIngestError("provider_unavailable", "query admission cancelled")
+		}
+		admitted = true
+	}
+	cost, err := encoder.inputCost(ctx, input)
+	if err != nil {
+		if admitted {
+			encoder.gate.release()
+			return nil, quivrplugin.RetryableIngestError("provider_unavailable", "query tokenization failed or timed out")
+		}
+		return nil, err
+	}
+	if cost > c.MaxTokens {
+		if admitted {
+			encoder.gate.release()
+		}
+		return nil, quivrplugin.TerminalIngestError("query_limit", "query exceeds max_tokens_per_segment including its template and special token reserve")
+	}
+	vectors, err := encoder.requestWithCost(ctx, []string{input}, "query", []string{req.InvocationID}, admitted, &cost)
+	if err != nil {
+		return nil, err
+	}
+	return vectors[0], nil
+}
+
+func (c configuration) queryInput(query string) string {
+	return strings.NewReplacer("{prefix}", c.QueryPrefix, "{query}", query).Replace(c.QueryTemplate)
+}
