@@ -1,0 +1,247 @@
+{
+  "compatibility": {
+    "engine": ">=0.1.0 <0.3.0",
+    "plugin_api": ">=0.23.0 <0.24.0"
+  },
+  "configuration": {
+    "execution_keys": [
+      "batch_size",
+      "batch_wait_ms",
+      "call_budget_ms",
+      "encoding_format",
+      "mark_ingestion_workload",
+      "max_batch_tokens",
+      "max_concurrent_requests",
+      "max_retries",
+      "paired_image_vision_reuse",
+      "request_timeout_ms",
+      "tokenizer_processes"
+    ],
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "auth": {
+          "const": "bearer"
+        },
+        "base_url": {
+          "const": "https://embeddings.example.org/v1"
+        },
+        "batch_size": {
+          "default": 32,
+          "maximum": 128,
+          "minimum": 1,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "batch_wait_ms": {
+          "default": 25,
+          "maximum": 100,
+          "minimum": 0,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "body_tokens": {
+          "const": 512
+        },
+        "call_budget_ms": {
+          "default": 30000,
+          "maximum": 90000,
+          "minimum": 100,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "contextual_anchor": {
+          "const": ""
+        },
+        "dimensions": {
+          "const": 768
+        },
+        "document_prefix": {
+          "const": ""
+        },
+        "document_template": {
+          "const": "title: {title} | text: {text}"
+        },
+        "dual_lead_segment": {
+          "const": false
+        },
+        "enable_images": {
+          "const": true
+        },
+        "encoding_format": {
+          "default": "",
+          "enum": [
+            "",
+            "float",
+            "base64"
+          ],
+          "readOnly": true
+        },
+        "format": {
+          "const": "openai"
+        },
+        "image_max_edge": {
+          "const": 512
+        },
+        "include_title_in_lead": {
+          "const": false
+        },
+        "lead_max_tokens": {
+          "const": 0
+        },
+        "mark_ingestion_workload": {
+          "default": false,
+          "readOnly": false,
+          "type": "boolean"
+        },
+        "max_batch_tokens": {
+          "default": 8192,
+          "maximum": 1048576,
+          "minimum": 2048,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "max_chunks": {
+          "const": 512
+        },
+        "max_concurrent_requests": {
+          "default": 5,
+          "maximum": 32,
+          "minimum": 0,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "max_retries": {
+          "default": 2,
+          "maximum": 5,
+          "minimum": 0,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "max_tokens_per_segment": {
+          "const": 2048
+        },
+        "metric": {
+          "const": "cosine"
+        },
+        "model": {
+          "const": "google/embeddinggemma-2"
+        },
+        "model_revision": {
+          "const": "914f7f89142e33e7"
+        },
+        "normalize_wire_text": {
+          "const": false
+        },
+        "overlap_tokens": {
+          "const": 0
+        },
+        "paired_image_vision_reuse": {
+          "const": true,
+          "readOnly": true
+        },
+        "plugin_id": {
+          "const": "multimodal.embed"
+        },
+        "plugin_version": {
+          "const": "1.2.0"
+        },
+        "query_prefix": {
+          "const": ""
+        },
+        "query_template": {
+          "const": "task: search result | query: {query}"
+        },
+        "rebalance_tail": {
+          "const": true
+        },
+        "request_timeout_ms": {
+          "default": 4000,
+          "maximum": 30000,
+          "minimum": 100,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "send_dimensions": {
+          "const": true
+        },
+        "tail_min_fraction": {
+          "const": 1.25
+        },
+        "title_context_parts": {
+          "enum": [
+            null,
+            []
+          ]
+        },
+        "title_source": {
+          "const": "title"
+        },
+        "tokenizer": {
+          "const": null
+        },
+        "tokenizer_processes": {
+          "default": 0,
+          "maximum": 32,
+          "minimum": 0,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "usd_per_million_tokens": {
+          "const": null
+        }
+      },
+      "required": [
+        "format",
+        "base_url",
+        "auth",
+        "model",
+        "dimensions"
+      ],
+      "type": "object"
+    }
+  },
+  "contributions": {
+    "ingestion": {
+      "limits": {
+        "max_segments": 512
+      },
+      "paging": false,
+      "query_timeout_ms": 10000,
+      "spaces": {
+        "multimodal.embed.google-embeddinggemma-2-768-548f2e81c3dfdc22": {
+          "dimensions": 768,
+          "indexes": [
+            "text",
+            "image"
+          ],
+          "metric": "cosine",
+          "model": "google/embeddinggemma-2",
+          "query_modalities": [
+            "text",
+            "image"
+          ],
+          "version": "914f7f89142e33e7"
+        }
+      },
+      "timeout_ms": 130000
+    }
+  },
+  "description": "Text passages and images embedded in a shared vector space.",
+  "id": "multimodal.embed",
+  "run": {
+    "command": [
+      "go",
+      "run",
+      "."
+    ]
+  },
+  "secrets": [
+    {
+      "description": "Provider key from the plugin environment; required by bearer and api-key authentication. Never put it in configuration.",
+      "name": "EMBED_API_KEY",
+      "required": true
+    }
+  ],
+  "version": "1.2.0"
+}

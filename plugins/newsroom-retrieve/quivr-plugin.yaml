@@ -1,0 +1,462 @@
+id: newsroom.retrieve
+version: 0.5.0
+description: Editorial hybrid retrieval for text, text-to-image search using visual vectors and caption BM25, image-to-image similarity, and optional text cross-encoder reranking.
+compatibility:
+  engine: ">=0.1.0 <0.3.0"
+  plugin_api: ">=0.27.0 <0.28.0"
+contributions:
+  retrieval:
+    profiles:
+      default:
+        description: Editorial hybrid search with multi-view queries, lead passages, and metadata boosts. Image scopes use visual similarity and caption BM25. Image queries use visual similarity.
+        max_latency_ms: 2000
+        max_cost_cents: 1
+      fast:
+        description: >-
+          Low-latency retrieval honors query.mode (dense via semantic, lexical,
+          or hybrid) with single-view legs (dense_view_mode and lexical_view_mode
+          both "none"), no lead hydration, and zero reranker calls.
+          With lookahead = 2 * min(limit, 40), dense legs cap at max(40,
+          lookahead) and lexical legs cap at max(30, lookahead). For image scopes,
+          visual legs cap at 30 and caption BM25 caps at max(35, lookahead).
+        max_latency_ms: 1000
+        max_cost_cents: 0
+      deep:
+        description: Editorial hybrid retrieval with optional text cross-encoder reranking and Stage-1 fallback. Full-tier Recall Band scoring runs when the requested limit reaches into the band. Image scopes use visual and caption retrieval according to query mode.
+        max_latency_ms: 5000
+        max_cost_cents: 1
+    limits:
+      max_rounds: 3
+      max_requests: 8
+      max_candidates: 400
+configuration:
+  schema:
+    type: object
+    additionalProperties: false
+    properties:
+      dense_k:
+        type: integer
+        minimum: 1
+        maximum: 400
+        default: 100
+        description: Candidate count for the ungrouped dense passage leg (up to 400).
+      lexical_k:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 60
+        description: Candidate count for the primary BM25 leg (up to 400).
+      include_lead:
+        type: boolean
+        default: true
+        description: Request opening lead passages (ordinal 0) from the engine for deep-passage hits (Plugin API 0.21+).
+      clean_lexical_query:
+        type: boolean
+        default: true
+        description: Strip generic multilingual stopwords and French elisions before querying BM25.
+      fusion:
+        type: string
+        enum: [convex, dbsf, rrf, zscore, asinh_rrf]
+        default: convex
+        description: Stage-1 fusion rule across retrieval legs. "zscore" standardizes each leg without clipping, keeping the separation of strong outliers that "dbsf" saturates at 3 sigma. "asinh_rrf" blends a smooth asinh-compressed, min-max normalized score with a reciprocal-rank term (asinh_score_weight, rrf_k); missing legs contribute 0.
+      rrf_k:
+        type: number
+        minimum: 1
+        maximum: 600
+        default: 60
+        description: Rank constant when fusion is rrf or asinh_rrf.
+      asinh_scale:
+        type: number
+        exclusiveMinimum: 0
+        maximum: 100
+        default: 3.0
+        description: Divisor applied to the z-score before asinh when fusion is asinh_rrf; larger values compress outliers less.
+      asinh_score_weight:
+        type: number
+        minimum: 0
+        maximum: 1
+        default: 0.70
+        description: Weight of the asinh score term versus the reciprocal-rank term when fusion is asinh_rrf.
+      photo_asinh_score_weight:
+        type: number
+        minimum: 0
+        maximum: 1
+        default: 0.55
+        description: asinh_score_weight for photo Records when fusion is asinh_rrf.
+      photo_rrf_k:
+        type: number
+        minimum: 1
+        maximum: 600
+        default: 20
+        description: Rank constant for photo Records when fusion is asinh_rrf.
+      fast_photo_full_frame_rrf:
+        type: boolean
+        default: false
+        description: Use grouped full-frame and joint visual pools and caption BM25 for text queries scoped to images. Short captions receive less BM25 weight. Searches with multiple eligible image spaces use the standard photo legs.
+      dense_weight:
+        type: number
+        minimum: 0
+        maximum: 20
+        default: 0.65
+        description: Fusion weight for the primary dense leg.
+      lexical_weight:
+        type: number
+        minimum: 0
+        maximum: 10
+        default: 1.35
+        description: Fusion weight for the primary BM25 leg.
+      dense_view_mode:
+        type: string
+        enum: [none, question, subject, full_clean]
+        default: question
+        description: Secondary dense query view stripped of interrogative framing. Set to "none" to disable for lower query-encoding cost.
+      dense_view_weight:
+        type: number
+        minimum: 0
+        maximum: 5
+        default: 0.16
+        description: Fusion weight for the secondary dense query view.
+      dense_view_grouped:
+        type: boolean
+        default: true
+        description: Group the secondary dense query view by record to widen unique-record recall.
+      lexical_view_mode:
+        type: string
+        enum: [none, question, subject, full_clean]
+        default: question
+        description: Secondary BM25 query view stripped of interrogative framing. Set to "none" to disable.
+      lexical_view_weight:
+        type: number
+        minimum: 0
+        maximum: 6
+        default: 0.10
+        description: Fusion weight for the secondary BM25 query view.
+      title_lead_weight:
+        type: number
+        minimum: 0
+        maximum: 5
+        default: 0.12
+        description: Weight for pool-IDF query aspect coverage in title and opening lead (set 0 to disable).
+      lead_chars:
+        type: integer
+        minimum: 60
+        maximum: 2000
+        default: 250
+        description: Character length of the inverted-pyramid lead zone in the opening passage.
+      passage_ratio_weight:
+        type: number
+        minimum: 0
+        maximum: 5
+        default: 0.10
+        description: Weight for the FirstP/MaxP lead-vs-body aboutness ratio using exact passage_ordinal/total_passages with offset fallback (set 0 to disable).
+      passage_support_weight:
+        type: number
+        minimum: 0
+        maximum: 5
+        default: 0.12
+        description: Bonus for multi-passage dense corroboration (never penalizes single-passage documents; set 0 to disable).
+      metadata_overlap_weight:
+        type: number
+        minimum: 0
+        maximum: 5
+        default: 0.08
+        description: Weight for pool-IDF query aspect overlap against Candidate.CommonMetadata (subjects, tags, place, country, author, source; set 0 to disable).
+      date_alignment_weight:
+        type: number
+        minimum: 0
+        maximum: 5
+        default: 0.06
+        description: Weight for aligning explicit year/month mentions in the query with Candidate.CommonMetadata.published_at (set 0 to disable).
+      recency_weight:
+        type: number
+        minimum: 0
+        maximum: 5
+        default: 0
+        description: Optional weight for deterministic pool-relative temporal freshness decay from published_at (0 disables for archival neutrality; set > 0 for live news).
+      recency_half_life_days:
+        type: number
+        minimum: 1
+        maximum: 3650
+        default: 30
+        description: Half-life in days for pool-relative temporal freshness decay when recency_weight > 0.
+      rerank_endpoint:
+        type: string
+        format: uri
+        # Exclude embedded userinfo and fragments; allow optional ports 0-65535 and valid percent escapes.
+        pattern: '^https?://(?:\[[0-9A-Fa-f:.]+(?:%25[-A-Za-z0-9._~]+)?\]|[-A-Za-z0-9._~]+)(?::0*(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:[/?](?:%[0-9A-Fa-f]{2}|[^%#\s])*)?$'
+        description: Optional HTTP(S) endpoint for text cross-encoder scoring in deep and explicitly text-scoped fast searches. Supports TEI and Cohere-compatible endpoints.
+      rerank_protocol:
+        type: string
+        enum: [tei, cohere]
+        default: tei
+      rerank_model:
+        type: string
+      rerank_instruction:
+        type: string
+        default: Given a newsroom search query, judge whether the news article directly answers the query
+        description: Rubric/instruction forwarded to instruction-aware TEI rerankers (e.g. Qwen3-Reranker). Set an empty string to omit the instruction.
+      rerank_top_k:
+        type: integer
+        minimum: 1
+        maximum: 300
+        default: 50
+        description: Number of top Stage-1 candidates scored with full inverted-pyramid surrogates (lower to 30 for faster latency, up to 400).
+      rerank_score_space:
+        type: string
+        enum: [logit, prob]
+        default: logit
+        description: Reranker score space. "logit" uses unsaturated raw margins (or log-odds fallback) to avoid probability saturation near 1.0.
+      rerank_ranking:
+        type: string
+        enum: [zscore, linear, rrf, rerank_only]
+        default: zscore
+        description: Fusion rule combining reranker scores with Stage-1 scores.
+      rerank_weight:
+        type: number
+        minimum: 0
+        maximum: 1
+        default: 0.90
+      rerank_max_doc_chars:
+        type: integer
+        minimum: 200
+        maximum: 32000
+        default: 2000
+        description: Maximum surrogate length per text candidate sent to the reranker.
+      rerank_confidence_gate_lo:
+        type: number
+        minimum: -50
+        maximum: 50
+        default: -2.2
+        description: Lower end of the confidence gate for rerank_ranking "zscore" in logit space. When the best raw reranker logit is at or below it, the blend falls back to the pure Stage-1 ranking.
+      rerank_confidence_gate_hi:
+        type: number
+        minimum: -51
+        maximum: 40
+        default: 2.2
+        description: Upper end of the confidence gate. The best raw logit maps linearly from [lo, hi] onto [0, 1] and scales rerank_weight; at or above it the full weight applies. A value not above rerank_confidence_gate_lo disables the gate.
+      rerank_depth_policy:
+        type: string
+        enum: [fixed, map_safe, map_fast, joint_15_20]
+        default: fixed
+        description: Text reranking depth on the full tier. "fixed" scores up to rerank_top_k. "map_safe" and "map_fast" score a ten-document probe and extend to the top 45 or 50 respectively, capped by rerank_top_k. "joint_15_20" scores up to 15 text documents in one request.
+      rerank_timeout_ms:
+        type: integer
+        minimum: 200
+        maximum: 25000
+        default: 12000
+      rerank_parallel_requests:
+        type: integer
+        minimum: 1
+        maximum: 8
+        default: 2
+        description: Number of concurrent interleaved HTTP requests per rerank batch (set 1 to disable sharding).
+      rerank_band_start:
+        type: integer
+        minimum: 1
+        maximum: 400
+        default: 30
+        description: Start offset (0-indexed) of the Recall Band region straddling the Recall@50 cut (0 uses rerank_top_k).
+      rerank_band_end:
+        type: integer
+        minimum: 1
+        maximum: 400
+        default: 80
+        description: End offset of the Recall Band region scored with compact lead views during full-tier reranking when the request limit exceeds the effective rerank band start (set 0 to disable Recall Band, up to 400).
+      rerank_band_max_chars:
+        type: integer
+        minimum: 200
+        maximum: 4000
+        default: 900
+      rerank_band_weight:
+        type: number
+        minimum: 0
+        maximum: 1
+        default: 0.85
+      fallback_on_error:
+        type: boolean
+        default: true
+        description: Return Stage-1 ranking when the deep reranker fails or times out.
+      adaptive_cascade:
+        type: boolean
+        default: true
+        description: Optional 3-tier QPP confidence cascade that skips reranking on high-confidence queries, uses a compact fast rerank on medium-confidence queries, and runs full reranking on hard queries.
+      cascade_jaccard_threshold:
+        type: number
+        minimum: 0
+        maximum: 1
+        default: 0.50
+      cascade_margin_threshold:
+        type: number
+        minimum: 0
+        maximum: 1
+        default: 0.15
+      cascade_dgap_threshold:
+        type: number
+        minimum: 0
+        maximum: 10
+        default: 2.25
+      cascade_medium_top_k:
+        type: integer
+        minimum: 0
+        maximum: 400
+        default: 20
+        description: Maximum records to rerank in the adaptive medium tier and in explicitly text-scoped fast search. 0 disables both.
+      cascade_medium_max_doc_chars:
+        type: integer
+        minimum: 200
+        maximum: 32000
+        default: 1000
+        description: Maximum document length for text reranking in the adaptive medium tier and in explicitly text-scoped fast search.
+      cascade_medium_jaccard_threshold:
+        type: number
+        minimum: 0
+        maximum: 1
+        default: 0.30
+        description: Minimum dense/lexical top-10 Jaccard overlap for the medium-confidence fast cascade tier.
+      cascade_medium_margin_threshold:
+        type: number
+        minimum: 0
+        maximum: 1
+        default: 1.08
+        description: Minimum Stage-1 top-vs-rank-10 score margin for the medium-confidence fast cascade tier.
+      cascade_medium_dgap_threshold:
+        type: number
+        minimum: 0
+        maximum: 10
+        default: 1.50
+        description: Minimum dense score distribution gap (QPP) for the medium-confidence fast cascade tier.
+      visual_query_prefix:
+        type: string
+        maxLength: 64
+        default: ""
+        description: Optional prefix prepended to query_text only on visual near_vector legs (e.g. "photo of "); skipped when the query already starts with it (case-insensitive).
+      entity_gate_strength:
+        type: number
+        minimum: 0
+        maximum: 5
+        default: 0
+        description: Opt-in entity-binding gate for multi-word queries. The rarest query aspect within the reranked head (capitalized entity aspects first, French elisions and stopwords handled) must be present; Records with text evidence that lack it lose this many z units, so generic-word-only matches cannot beat the entity match. Records without text evidence are never penalized. 0 disables it.
+      relevance_floor:
+        type: number
+        minimum: -30
+        maximum: 30
+        description: Opt-in calibrated relevance floor in rerank_score_space. When set and the top reranked Record scores at least relevance_cutoff_conf, reranked Records below the floor (beyond relevance_cutoff_min_keep) are dropped, together with the never-reranked Stage-1 tail. Unset disables the cutoff.
+      relevance_cutoff_conf:
+        type: number
+        minimum: -30
+        maximum: 30
+        default: 2
+        description: Minimum top-1 reranker score for the relevance floor to apply.
+      relevance_cutoff_min_keep:
+        type: integer
+        minimum: 0
+        maximum: 400
+        default: 3
+        description: Number of leading Records the relevance floor never removes. 0 lets the floor empty the result when every reranked Record falls below it.
+      relevance_cutoff_fill:
+        type: boolean
+        default: false
+        description: Opt in to filling a shortened deep result up to the requested limit with remaining candidates from the initial page, in its original order. Preserves the surviving deep prefix and leaves empty results empty.
+      relevance_fill_min_prefix:
+        type: integer
+        minimum: 0
+        maximum: 500
+        default: 0
+        description: Minimum number of surviving deep Records required for cutoff fill. 0 disables the prefix gate.
+      abstention_logit_floor:
+        type: number
+        minimum: -30
+        maximum: 30
+        description: Optional zero-relevance floor in rerank_score_space. The search abstains when the text reranker scores at least one record and every scored record falls below the floor. The floor reads the cross-encoder score before blending.
+      soft_abstention:
+        type: boolean
+        default: false
+        description: On zero-relevance abstention, return the limit-capped initial page with a low-confidence marker on each hit. Requires abstention_logit_floor.
+      rerank_query_snippets:
+        type: boolean
+        default: false
+        description: Opt-in query-focused text surrogates for the deep reranker. A text zone longer than its budget keeps its opening plus the window with the most distinct query aspects instead of being cut at its end, and the budget is split across [LEAD] and the matched passage so a long lead never pushes the matched passage out.
+      rerank_metadata_header:
+        type: boolean
+        default: false
+        description: Opt-in compact CommonMetadata line ([DATE], [LOCATION], [TOPICS]) after the [TITLE] of text reranker documents, within the same rerank_max_doc_chars budget.
+      bm25_soft_and_ratio:
+        type: number
+        minimum: 0
+        maximum: 1
+        default: 1
+        description: Opt-in soft-AND for the text BM25 legs (Plugin API 0.24 keyword_match). When the lexical query has at least bm25_soft_and_min_aspects distinct tokens, a Record must match at least ceil(ratio * tokens) of them in one keyword property. 0 keeps the plain or.
+      bm25_soft_and_min_aspects:
+        type: integer
+        minimum: 2
+        maximum: 32
+        default: 2
+        description: Fewest distinct lexical query tokens for bm25_soft_and_ratio to apply.
+      lexical_coverage_power:
+        type: number
+        minimum: 1
+        maximum: 4
+        default: 0
+        description: Opt-in. Above 0, scales the fused contribution of the BM25 legs (primary and question view) by c^power, where c is the share of the query's content words found in at least one lexical candidate (title, text, passage, lead, metadata). A query whose words the corpus does not know, such as a French query over English captions, then cannot let a single shared word (a false friend like "basket") outweigh the visual and dense legs. Queries with fewer than two content words, and queries whose words all appear in the lexical candidates (c = 1), are never scaled; c is read from the returned candidates (lexical_k), not the whole corpus vocabulary. 0 keeps the plain fusion.
+      entity_gate_mode:
+        type: string
+        enum: [single, multi]
+        default: single
+        description: Entity gate variant (with entity_gate_strength above 0). "single" requires the rarest query aspect. "multi" requires up to the two rarest discriminating query terms (named entities first), matches named entities on their exact folded form so the light stemmer never conflates a name with another word, and penalizes a Record by the share of those terms it lacks.
+      entity_gate_proximity:
+        type: number
+        minimum: 0
+        maximum: 2
+        default: 0
+        description: With entity_gate_mode "multi", the extra penalty (in units of entity_gate_strength) for a Record that does not hold adjacent query terms within 3 content tokens of each other, scaled by the share of such pairs it breaks; pairs every or no Record holds are ignored. 0 disables it.
+      near_dup_jaccard:
+        type: number
+        minimum: 1
+        maximum: 1
+        default: 0
+        description: Opt-in pre-rerank near-duplicate folding. A text Record whose title+lead token set has at least this Jaccard similarity with a higher-ranked Record of the rerank window moves past everything the reranker scores (the rerank window and, on the full tier, the Recall Band), so the reranker scores distinct stories; folded Records stay in the result. 0 disables it.
+      tail_drop_gap:
+        type: number
+        minimum: 0
+        maximum: 50
+        default: 0
+        description: Optional maximum reranker score gap below the first ranked record. When the first result meets relevance_cutoff_conf, drop scored records beyond relevance_cutoff_min_keep whose gap exceeds this value. When a scored record is dropped, also drop the unscored tail. 0 disables the gap.
+      genre_prior_weight:
+        type: number
+        minimum: 0
+        maximum: 5
+        default: 0
+        description: Opt-in post-blend structural genre prior weight for text documents (0 disables). Subtracts genre_prior_weight * listiness * (1 - aspect_coverage(best_passage)) using language-neutral structural features (title separators, clock-marker density, bullet density, short-lead reinforcement) and optional genre_phrases. The weight is in z units, applied as is under rerank_ranking "zscore", scaled by the standard deviation of the head's final scores under rrf, linear and rerank_only.
+      genre_phrases:
+        type: array
+        maxItems: 200
+        default: []
+        items:
+          type: string
+          maxLength: 256
+        description: Optional operator-supplied phrase list folded and matched against title and opening lead for the structural genre prior (empty by default).
+      visual_regions:
+        type: array
+        minItems: 1
+        maxItems: 3
+        items:
+          type: string
+          enum: [full, joint, visual_full]
+        description: Opt-in region selection for Text-to-Image visual legs. Full and visual_full select whole-image segments, including unlabeled ones. Joint selects image-plus-text segments. When omitted, the visual legs keep every image region except the four visual_crop_* corners. Image-to-Image legs keep every region.
+    if:
+      properties:
+        rerank_protocol:
+          const: cohere
+      required: [rerank_protocol]
+    then:
+      required: [rerank_model]
+      properties:
+        rerank_model:
+          minLength: 1
+          pattern: '\S'
+secrets:
+  - name: RERANKER_API_KEY
+    required: false
+    description: Optional Bearer token for an HTTPS rerank endpoint.
+run:
+  command: [go, run, .]

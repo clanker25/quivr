@@ -1,0 +1,268 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  explorerProfiles,
+  fetchExplore,
+  formatTimingDetail,
+  imageFactRows,
+  imageMetadataOf,
+  imagePartOf,
+  partContentUrl,
+  predicatesOf,
+  rangeLabel,
+  readState,
+  searchTimingMs,
+  textsOf,
+  wordCount,
+  writeState,
+} from "../src/lib/explore.ts";
+
+test("Explorer links keep explicit profiles and omit default or invalid values", () => {
+  for (const profile of ["fast", "deep"]) {
+    const state = readState(new URLSearchParams(`q=port&profile=${profile}`));
+    assert.equal(state.profile, profile);
+    assert.equal(writeState(state).get("profile"), profile);
+    assert.equal(writeState(state, profile).has("profile"), false);
+  }
+  for (const address of ["q=port", "profile=default", "profile=unknown"]) {
+    const state = readState(new URLSearchParams(address));
+    assert.equal(state.profile, undefined, address);
+    assert.equal(writeState(state).has("profile"), false, address);
+  }
+});
+
+test("Explorer discovers distinct profiles by name and alias and preserves the engine default", () => {
+  const plugin = { kind: "plugin" };
+  const engine = { kind: "engine" };
+  const deep = { name: "deep", provider: plugin };
+  const builtin = { name: "default", provider: engine };
+  const cases = [
+    {
+      profiles: [
+        { ...deep, aliases: ["deep", "default"] },
+        { ...builtin, aliases: ["fast"] },
+      ],
+      expected: { targets: { fast: "fast", deep: "deep" }, defaultMode: "deep" },
+    },
+    {
+      profiles: [
+        { name: "reranked", aliases: ["deep"], provider: plugin },
+        { name: "fast", provider: engine },
+      ],
+      expected: { targets: { fast: "fast", deep: "deep" }, defaultMode: "fast" },
+    },
+    {
+      profiles: [{ name: "default", aliases: ["deep"], provider: plugin }, { name: "fast", provider: engine }],
+      expected: { targets: { fast: "fast", deep: "deep" }, defaultMode: "deep" },
+    },
+    {
+      profiles: [
+        { name: "default", aliases: ["deep"], provider: plugin },
+        { name: "hybrid", aliases: ["default"], provider: plugin },
+      ],
+      expected: { targets: { fast: "default", deep: "deep" }, defaultMode: "fast" },
+    },
+    {
+      profiles: [builtin, deep],
+      expected: { targets: { fast: "default", deep: "deep" }, defaultMode: "fast" },
+    },
+    {
+      profiles: [
+        { ...deep, aliases: ["fast", "default"] },
+        { name: "reranked", aliases: ["deep"], provider: plugin },
+      ],
+      expected: { targets: { fast: "fast", deep: "deep" }, defaultMode: "fast" },
+    },
+    { profiles: [builtin, { ...deep, provider: engine }], expected: undefined },
+    { profiles: [{ ...deep, aliases: ["default", "fast"] }], expected: undefined },
+  ];
+  for (const { profiles, expected } of cases) assert.deepEqual(explorerProfiles(profiles), expected);
+});
+
+// The Explorer's address (THE-1204): what a shared or reloaded link restores.
+test("l’adresse de l’Explorer se relit à l’identique, et une date impossible n’est pas une période", () => {
+  const address = "q=port&f=metadata.language%3Afr&f=desk%3Asport&range=2026-10-03..2026-10-05&window=2026-09..2026-10&sort=relevance&selected=rec_1";
+  const state = readState(new URLSearchParams(address));
+  assert.deepEqual(state, {
+    q: "port",
+    selection: { "metadata.language": ["fr"], desk: ["sport"] },
+    range: { from: "2026-10-03", to: "2026-10-05" },
+    window: { from: "2026-09", to: "2026-10" },
+    sort: "relevance",
+    selected: "rec_1",
+  });
+  assert.equal(writeState(state).toString(), address);
+  for (const range of ["2026-02-31..2026-03-01", "2026-10-05..2026-10-03", "2026-10..2026-10-05"])
+    assert.equal(readState(new URLSearchParams({ range })).range, undefined, range);
+  assert.equal(rangeLabel({ from: "2026-10-03", to: "2026-10-05" }), "3 – 5 oct. 2026");
+});
+
+test("modality round-trips in URL state (omitted for all/invalid) and adds no predicate", () => {
+  const imgState = readState(new URLSearchParams("modality=image&q=harbor"));
+  assert.equal(imgState.modality, "image");
+  assert.equal(writeState(imgState).toString(), "q=harbor&modality=image");
+
+  const textState = readState(new URLSearchParams("modality=text"));
+  assert.equal(textState.modality, "text");
+  assert.equal(writeState(textState).toString(), "modality=text");
+
+  for (const raw of ["all", "audio", ""]) {
+    const state = readState(new URLSearchParams(raw ? { modality: raw } : {}));
+    assert.equal("modality" in state, false);
+    assert.equal(writeState({ ...state, modality: "all" }).has("modality"), false);
+  }
+
+  const types = new Map([
+    ["metadata.language", "string"],
+    ["metadata.source_type", "string"],
+  ]);
+  // The mode is no predicate: nothing picked filters nothing, and a source
+  // type is filtered only when picked as a value.
+  assert.deepEqual(predicatesOf({}, types), []);
+  assert.deepEqual(predicatesOf({ "metadata.language": ["fr"] }, types), [
+    { field: "metadata.language", any_of: ["fr"] },
+  ]);
+  assert.deepEqual(predicatesOf({ "metadata.source_type": ["photo"] }, types), [
+    { field: "metadata.source_type", any_of: ["photo"] },
+  ]);
+});
+
+test("fetchExplore passes explicit modality query param without forcing metadata.source_type", async () => {
+  const urls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify({ items: [] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  try {
+    const types = new Map([["metadata.language", "string"]]);
+    const userPreds = predicatesOf({ "metadata.language": ["fr"] }, types);
+    await fetchExplore(["c1", "c2"], userPreds, { q: "harbor", modality: "image" });
+    await fetchExplore(["c1"], [], { cursor: "cur_1", modality: "text" });
+    await fetchExplore(["c1"], [], { q: "harbor", modality: "all" });
+    await fetchExplore(["c1"], [], { q: "harbor" });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  const first = new URL(urls[0], "http://local");
+  assert.equal(first.pathname, "/demo/explore");
+  assert.equal(first.searchParams.get("corpora"), "c1,c2");
+  assert.equal(first.searchParams.get("q"), "harbor");
+  assert.equal(first.searchParams.get("modality"), "image");
+  assert.deepEqual(JSON.parse(first.searchParams.get("metadata")), [
+    { field: "metadata.language", any_of: ["fr"] },
+  ]);
+
+  const second = new URL(urls[1], "http://local");
+  assert.equal(second.searchParams.get("cursor"), "cur_1");
+  assert.equal(second.searchParams.get("modality"), "text");
+  assert.equal(second.searchParams.has("metadata"), false);
+
+  assert.equal(new URL(urls[2], "http://local").searchParams.has("modality"), false);
+  assert.equal(new URL(urls[3], "http://local").searchParams.has("modality"), false);
+});
+
+test("partContentUrl encodes segments and defaults to thumbnail variant", () => {
+  assert.equal(
+    partContentUrl("rec/1", "ver 2", "img#0"),
+    "/demo/explore/records/rec%2F1/versions/ver%202/parts/img%230/content?variant=thumbnail",
+  );
+  assert.equal(
+    partContentUrl("rec_1", "ver_1", "image", "preview"),
+    "/demo/explore/records/rec_1/versions/ver_1/parts/image/content?variant=preview",
+  );
+  assert.equal(
+    partContentUrl("rec_1", "ver_1", "image", "original"),
+    "/demo/explore/records/rec_1/versions/ver_1/parts/image/content?variant=original",
+  );
+});
+
+test("imageMetadataOf, imagePartOf, imageFactRows, textsOf, and searchTimingMs handle image versions cleanly", () => {
+  const version = {
+    record_id: "rec_photo",
+    version_id: "ver_photo",
+    manifest: {
+      parts: [
+        { key: "image", role: "image", content: { kind: "blob", blob_id: "blob_1", media_type: "image/jpeg" } },
+        { key: "title", role: "title", parent_key: "image", content: { kind: "text", text: "Harbor lights" } },
+        { key: "caption", role: "caption", parent_key: "image", content: { kind: "text", text: "Boats moored at dusk." } },
+        { key: "meta", role: "metadata", parent_key: "image", content: { kind: "text", text: "Camera: ExampleCam\nImage: JPEG, 1600 x 1200" } },
+        { key: "raw", role: "source_html", content: { kind: "text", text: "<p>ignored</p>" } },
+      ],
+    },
+    extensions: {
+      "image-metadata.image": {
+        schema_version: "1",
+        data: {
+          width: 1600,
+          height: 1200,
+          format: "jpeg",
+          exif_orientation: 1,
+          camera: { make: "ExampleCam", model: "ExampleCam M5", lens: "50mm f/1.8" },
+          exposure: { focal_length_mm: 50, f_number: 2.8, exposure_time_s: 0.004, iso: 400 },
+          location: { sublocation: "Old Pier", city: "Harborville", country: "Exampleland" },
+          captured_at: "2026-05-01T18:30:00Z",
+          headline: "Harbor lights",
+          caption: "Boats moored at dusk.",
+          keywords: ["harbor", "dusk"],
+          creator: ["Alex Photographer"],
+          credit: "Example Photo Pool",
+          source: "Example Archive",
+          copyright: "CC-BY Example",
+        },
+      },
+    },
+    availability: { state: "retrieval_ready", searchable: true, is_current: true },
+  };
+
+  assert.equal(imagePartOf(version)?.key, "image");
+  const meta = imageMetadataOf(version);
+  assert.ok(meta);
+  assert.equal(meta.width, 1600);
+  assert.equal(meta.height, 1200);
+  assert.equal(meta.format, "jpeg");
+  assert.deepEqual(meta.camera, { make: "ExampleCam", model: "ExampleCam M5", lens: "50mm f/1.8" });
+  assert.equal(meta.credit, "Example Photo Pool");
+  assert.deepEqual(meta.creator, ["Alex Photographer"]);
+  assert.equal(imageMetadataOf({ ...version, extensions: {} }), null);
+
+  const facts = Object.fromEntries(imageFactRows(meta, { includeKeywords: true }));
+  assert.equal(facts.Dimensions, "1\u202f600 × 1\u202f200 px");
+  assert.equal(facts.Format, "JPEG");
+  assert.equal(facts.Appareil, "ExampleCam M5 · 50mm f/1.8");
+  assert.equal(facts.Exposition, "50 mm · f/2,8 · 1/250 s · ISO 400");
+  // Non-unit sub-second exposures and >= 1s exposures preserve decimal precision.
+  assert.equal(
+    Object.fromEntries(imageFactRows({ exposure: { exposure_time_s: 0.4 } })).Exposition,
+    "0,4 s",
+  );
+  assert.equal(
+    Object.fromEntries(imageFactRows({ exposure: { exposure_time_s: 1.25 } })).Exposition,
+    "1,25 s",
+  );
+  assert.equal(facts.Lieu, "Old Pier, Harborville, Exampleland");
+  assert.equal(facts.Auteur, "Alex Photographer");
+  assert.equal(facts.Crédit, "Example Photo Pool");
+  assert.equal(facts.Source, "Example Archive");
+  assert.equal(facts.Droits, "CC-BY Example");
+  assert.equal(facts["Mots-clés"], "harbor, dusk");
+
+  const split = textsOf(version);
+  assert.equal(split.title, "Harbor lights");
+  assert.deepEqual(split.captions, [{ key: "caption", role: "caption", text: "Boats moored at dusk." }]);
+  assert.deepEqual(split.metadata, [{ key: "meta", role: "metadata", text: "Camera: ExampleCam\nImage: JPEG, 1600 x 1200" }]);
+  assert.deepEqual(split.texts, []);
+  // wordCount includes title + caption, excludes raw technical metadata blob.
+  assert.equal(wordCount(version), 6);
+
+  assert.equal(searchTimingMs({ routing: 1.5, encode: 4.25, fuse: 0.8 }), 7);
+  assert.equal(searchTimingMs({ total: 42.3, app: 40, encode: 10 }), 42);
+  assert.equal(searchTimingMs({ app: 50.2, routing: 3, plugin: 39, encode: 15, index: 20 }), 50);
+  assert.equal(searchTimingMs({}), undefined);
+  assert.equal(searchTimingMs(undefined), undefined);
+  assert.match(formatTimingDetail({ routing: 1.5, encode: 4.2 }), /routing : 1,5 ms · encode : 4,2 ms/);
+});

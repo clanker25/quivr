@@ -1,0 +1,929 @@
+# Changelog
+
+## [2.23.0](https://github.com/The-Vibe-Company/quivr/compare/v2.22.0...v2.23.0) (2026-12-06)
+
+
+### Features
+
+* **explorer:** search modalities in parallel with image strip in Tout view ([#4336](https://github.com/The-Vibe-Company/quivr/issues/4336)) ([ba0eb0c](https://github.com/The-Vibe-Company/quivr/commit/ba0eb0c0559a2303ce3bde99a5e5e73441cd1021))
+
+## [2.22.0](https://github.com/The-Vibe-Company/quivr/compare/v2.21.2...v2.22.0) (2026-12-06)
+
+
+### Features
+
+* **search:** include optional display metadata on search hits ([#4335](https://github.com/The-Vibe-Company/quivr/issues/4335)) ([b15c1f8](https://github.com/The-Vibe-Company/quivr/commit/b15c1f85fc846b21fdb56216b9469d7253877cb7))
+
+
+### Bug Fixes
+
+* **explorer:** guard non-JSON facet errors and accelerate BFF search ([#4329](https://github.com/The-Vibe-Company/quivr/issues/4329)) ([7add17b](https://github.com/The-Vibe-Company/quivr/commit/7add17b2d0ad81d66c534934ed50e926590cc3b7))
+
+
+### Performance Improvements
+
+* **explorer:** reduce startup requests and render work ([#4326](https://github.com/The-Vibe-Company/quivr/issues/4326)) ([7c049dd](https://github.com/The-Vibe-Company/quivr/commit/7c049dd5154410350ebae235f0cdde39832cfcd1))
+* **ingestion:** batch publication commits and accelerate Weaviate serving ([#4334](https://github.com/The-Vibe-Company/quivr/issues/4334)) ([929e084](https://github.com/The-Vibe-Company/quivr/commit/929e084bc2b9cbb706ee54ba4258e080156aee8c))
+* **postgres:** eliminate facet trigger lock contention and skip no-op upserts ([#4330](https://github.com/The-Vibe-Company/quivr/issues/4330)) ([d68c7bc](https://github.com/The-Vibe-Company/quivr/commit/d68c7bcf8f8a8c582cd8bbb3e21495d64a9830b2))
+* **rerank:** compact inner retrieval payloads with opt-in score cache and adaptive depth ([#4328](https://github.com/The-Vibe-Company/quivr/issues/4328)) ([2d49b8e](https://github.com/The-Vibe-Company/quivr/commit/2d49b8e2169ffa5ee861aa1eadb9f4faa36933d9))
+* **retrieval:** tune local query encoder concurrency and add fast profile ([#4327](https://github.com/The-Vibe-Company/quivr/issues/4327)) ([8869ed7](https://github.com/The-Vibe-Company/quivr/commit/8869ed7c3a49cbbc8ed377c789f6d21e91f07725))
+* **weaviate:** accelerate revision-fenced hybrid retrieval ([#4325](https://github.com/The-Vibe-Company/quivr/issues/4325)) ([7f90ad4](https://github.com/The-Vibe-Company/quivr/commit/7f90ad4b08fe9487267f69ecdc910ec4240cd6e2))
+* **weaviate:** compact display payload v2 and collapse sparse item RTTs ([#4333](https://github.com/The-Vibe-Company/quivr/issues/4333)) ([8e92c1f](https://github.com/The-Vibe-Company/quivr/commit/8e92c1f2c8baf29232094c873069f1c09fb5df4b))
+
+## [2.21.2](https://github.com/The-Vibe-Company/quivr/compare/v2.21.1...v2.21.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **weaviate:** stop overload retry storms and isolate read/write gRPC pools ([#4318](https://github.com/The-Vibe-Company/quivr/issues/4318)) ([10b986d](https://github.com/The-Vibe-Company/quivr/commit/10b986d1a70d1a6e2b40549fd2a681221aa13873))
+
+
+### Performance Improvements
+
+* **postgres:** consolidate facet snapshot counts with routing-scoped modality masks ([#4322](https://github.com/The-Vibe-Company/quivr/issues/4322)) ([8b4b834](https://github.com/The-Vibe-Company/quivr/commit/8b4b8347a48ceb1c650d15db50b20dc50bad5f8a))
+* **postgres:** move metadata uploads outside compaction transactions ([#4316](https://github.com/The-Vibe-Company/quivr/issues/4316)) ([cb4678c](https://github.com/The-Vibe-Company/quivr/commit/cb4678cda8d37fcd87d4424bbb789e87b4944ce7))
+* **postgres:** parallelize compact facet writes and index version purges ([#4319](https://github.com/The-Vibe-Company/quivr/issues/4319)) ([9c39f84](https://github.com/The-Vibe-Company/quivr/commit/9c39f84692fa52086d0c61501373f0f053b2606c))
+* **postgres:** scale change-event retention and eliminate observation and shadow churn ([#4323](https://github.com/The-Vibe-Company/quivr/issues/4323)) ([1d8089c](https://github.com/The-Vibe-Company/quivr/commit/1d8089c3886a736a172ec5d8a3c7556f75331243))
+* **postgres:** slim segments storage by retiring serving_segment_digests and adding has_image_parts ([#4324](https://github.com/The-Vibe-Company/quivr/issues/4324)) ([bf47dc1](https://github.com/The-Vibe-Company/quivr/commit/bf47dc1b14b740023f8d819d40c0f54a82413b51))
+* **weaviate:** cache catalog browse schema readiness ([#4317](https://github.com/The-Vibe-Company/quivr/issues/4317)) ([745594c](https://github.com/The-Vibe-Company/quivr/commit/745594c13bc437b38360da8d4410506856bf1b08))
+* **weaviate:** unlock unfiltered 0-ACL HNSW and native pb.GroupBy for small K ([#4321](https://github.com/The-Vibe-Company/quivr/issues/4321)) ([80d26f0](https://github.com/The-Vibe-Company/quivr/commit/80d26f01a8e9ec0224cf39ee15cdeff95de8f0e5))
+
+## [2.21.1](https://github.com/The-Vibe-Company/quivr/compare/v2.21.0...v2.21.1) (2026-12-05)
+
+
+### Performance Improvements
+
+* **catalog:** browse filtered records with Weaviate keysets ([#4312](https://github.com/The-Vibe-Company/quivr/issues/4312)) ([e1cda45](https://github.com/The-Vibe-Company/quivr/commit/e1cda459d63e002d6a65839a80ccd86cc181c736))
+* **postgres:** compact facet postings and serve modality snapshots ([#4313](https://github.com/The-Vibe-Company/quivr/issues/4313)) ([e90b878](https://github.com/The-Vibe-Company/quivr/commit/e90b878e7b70b8b0ed82522f3bcc9b1e34ca6379))
+* **postgres:** eliminate redundant PG round trips in count, facets, and catalog control paths ([#4309](https://github.com/The-Vibe-Company/quivr/issues/4309)) ([81c2c2f](https://github.com/The-Vibe-Company/quivr/commit/81c2c2fae18cd3281bee2a05445027e0048546f2))
+* **postgres:** offload large version metadata ([#4314](https://github.com/The-Vibe-Company/quivr/issues/4314)) ([7f8f09c](https://github.com/The-Vibe-Company/quivr/commit/7f8f09c90e4ea1ec4a9083cc4c70ff3590fd8038))
+* **postgres:** replace segments_lead index with segmentations.lead_segment_id, set HOT fillfactor, and raise change_events prune throughput ([#4307](https://github.com/The-Vibe-Company/quivr/issues/4307)) ([acafa45](https://github.com/The-Vibe-Company/quivr/commit/acafa457eb4615d9809125d9d706d97d00190a74))
+* **retrieval:** deduplicate delegated visibility checks, coverage cache, and media rechecks ([#4306](https://github.com/The-Vibe-Company/quivr/issues/4306)) ([1abcc01](https://github.com/The-Vibe-Company/quivr/commit/1abcc01d4e2cc52c0091e68628c15cb85c9cbcea))
+* **retrieval:** fence projected passage hydration in postgres ([#4311](https://github.com/The-Vibe-Company/quivr/issues/4311)) ([0c3cc6d](https://github.com/The-Vibe-Company/quivr/commit/0c3cc6d719cbc488cad6892f3744530932be68ed))
+* **weaviate:** enable PathSeer and centered RQ-4 ([#4310](https://github.com/The-Vibe-Company/quivr/issues/4310)) ([dfbc3e6](https://github.com/The-Vibe-Company/quivr/commit/dfbc3e6a38212f0aa63ed05212a4649929b1b869))
+* **weaviate:** use native GroupBy on dense search, disable wasted full-text filter indexes, and enable number range filters ([#4305](https://github.com/The-Vibe-Company/quivr/issues/4305)) ([2ff44b9](https://github.com/The-Vibe-Company/quivr/commit/2ff44b9a8c26209e005357874d2efef0c68ffdf7))
+
+## [2.21.0](https://github.com/The-Vibe-Company/quivr/compare/v2.20.1...v2.21.0) (2026-12-05)
+
+
+### Features
+
+* **modal:** support single-GPU SKU allowlist (H100, L40S, A100-40GB, L4) for cost-perf trials ([#4302](https://github.com/The-Vibe-Company/quivr/issues/4302)) ([7f6e554](https://github.com/The-Vibe-Company/quivr/commit/7f6e554ea7257aeaf977291dfbc7803099c84f33))
+* **web:** add fast/deep search profile toggle in Explorer ([#4301](https://github.com/The-Vibe-Company/quivr/issues/4301)) ([61ba29c](https://github.com/The-Vibe-Company/quivr/commit/61ba29cdcd8487d1a92a7858d990b0437b8cd8e9))
+
+
+### Bug Fixes
+
+* **modal:** support regional input-plane deployments without spawn ([#4299](https://github.com/The-Vibe-Company/quivr/issues/4299)) ([8ab8843](https://github.com/The-Vibe-Company/quivr/commit/8ab8843b80f38a274a646822454847210aed1b61))
+
+
+### Performance Improvements
+
+* **retrieval:** instrument and optimize fast-search hydration tail and remove dead canary cron ([#4303](https://github.com/The-Vibe-Company/quivr/issues/4303)) ([3de99ed](https://github.com/The-Vibe-Company/quivr/commit/3de99eddeb0b3bb1389562a51d3f4a53e9762aba))
+
+## [2.20.1](https://github.com/The-Vibe-Company/quivr/compare/v2.20.0...v2.20.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* make corpus stats, coverage, connector errors and demo corpora converge ([#4292](https://github.com/The-Vibe-Company/quivr/issues/4292)) ([5ee3861](https://github.com/The-Vibe-Company/quivr/commit/5ee3861ddc43b8b2babe0f6f540eff3636bb0e17))
+* **workqueue:** back off only on real congestion ([#4291](https://github.com/The-Vibe-Company/quivr/issues/4291)) ([34ad3b1](https://github.com/The-Vibe-Company/quivr/commit/34ad3b1d86b80b0ec8fa1a77ac738a55961fd694))
+
+
+### Performance Improvements
+
+* **modal:** keep search ahead of ingestion on the shared GPU ([#4296](https://github.com/The-Vibe-Company/quivr/issues/4296)) ([3357e40](https://github.com/The-Vibe-Company/quivr/commit/3357e4038777d31ed6c89f0df85e1d8b6ac28ed3))
+* **postgres:** keep hot tables vacuumed and prune the journal with index seeks ([#4290](https://github.com/The-Vibe-Company/quivr/issues/4290)) ([cea0d36](https://github.com/The-Vibe-Company/quivr/commit/cea0d36072cff437c6884756258a752497c8597a))
+* **postgres:** repair only what changed ([#4298](https://github.com/The-Vibe-Company/quivr/issues/4298)) ([df8e874](https://github.com/The-Vibe-Company/quivr/commit/df8e874e894bb645d1198e2c2207063ead89f2fc))
+
+## [2.20.0](https://github.com/The-Vibe-Company/quivr/compare/v2.19.3...v2.20.0) (2026-12-04)
+
+
+### Features
+
+* **ingestion:** explain slow derive attempts ([#4286](https://github.com/The-Vibe-Company/quivr/issues/4286)) ([139562a](https://github.com/The-Vibe-Company/quivr/commit/139562a5932b894a47e0788763dbb31f01321bb0))
+
+
+### Bug Fixes
+
+* **connectors:** resume large tar.gz archives within the connector call cap ([#4288](https://github.com/The-Vibe-Company/quivr/issues/4288)) ([648136c](https://github.com/The-Vibe-Company/quivr/commit/648136c60159412da893fd98ec5526f8bb622894))
+
+## [2.19.3](https://github.com/The-Vibe-Company/quivr/compare/v2.19.2...v2.19.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **plugins:** isolate role execution settings and recover stale sidecars ([#4280](https://github.com/The-Vibe-Company/quivr/issues/4280)) ([7bbeda4](https://github.com/The-Vibe-Company/quivr/commit/7bbeda4e13e32c4df9a119b08b6ac6b7691fb84c))
+
+
+### Performance Improvements
+
+* **newsml-g2:** normalize items with less CPU ([#4278](https://github.com/The-Vibe-Company/quivr/issues/4278)) ([0b6395f](https://github.com/The-Vibe-Company/quivr/commit/0b6395f95b5dee04c60406712988eb50b80fb647))
+* **storage:** streamline Azure Blob upload verification ([#4279](https://github.com/The-Vibe-Company/quivr/issues/4279)) ([8b5dcad](https://github.com/The-Vibe-Company/quivr/commit/8b5dcad8cfd7df7fe5d0b2660078ff4d78044488))
+
+## [2.19.2](https://github.com/The-Vibe-Company/quivr/compare/v2.19.1...v2.19.2) (2026-12-03)
+
+
+### Performance Improvements
+
+* **connectors:** accept acquired items in batches ([#4282](https://github.com/The-Vibe-Company/quivr/issues/4282)) ([22e06da](https://github.com/The-Vibe-Company/quivr/commit/22e06da0e6f6f7ec624344364a9df57801c1dfad))
+* **connectors:** run archive acquisition concurrently ([#4283](https://github.com/The-Vibe-Company/quivr/issues/4283)) ([40594f6](https://github.com/The-Vibe-Company/quivr/commit/40594f6feb7aa3d0c3e5c93dfd7ddaad1355089c))
+* **ingestion:** publish final vectors and fill bulk batches ([#4281](https://github.com/The-Vibe-Company/quivr/issues/4281)) ([8d16d9d](https://github.com/The-Vibe-Company/quivr/commit/8d16d9d7371adb6372971f8b11504b5b2062bd69))
+
+## [2.19.1](https://github.com/The-Vibe-Company/quivr/compare/v2.19.0...v2.19.1) (2026-12-02)
+
+
+### Performance Improvements
+
+* **modal:** schedule search calls before ingestion batches on the shared GPU ([#4276](https://github.com/The-Vibe-Company/quivr/issues/4276)) ([12d6d51](https://github.com/The-Vibe-Company/quivr/commit/12d6d514b13c8b1f1ff0163d7cf165a44c4eb2df))
+
+## [2.19.0](https://github.com/The-Vibe-Company/quivr/compare/v2.18.0...v2.19.0) (2026-12-02)
+
+
+### Features
+
+* **storage:** add a native Azure Blob Storage backend ([#4272](https://github.com/The-Vibe-Company/quivr/issues/4272)) ([1c7492b](https://github.com/The-Vibe-Company/quivr/commit/1c7492bc0b07d6db95f15cc4dd87ef216dc12a7a))
+
+## [2.18.0](https://github.com/The-Vibe-Company/quivr/compare/v2.17.1...v2.18.0) (2026-12-02)
+
+
+### Features
+
+* **modal:** opt in to regional inference placement ([#4271](https://github.com/The-Vibe-Company/quivr/issues/4271)) ([6c9bb1a](https://github.com/The-Vibe-Company/quivr/commit/6c9bb1aa8736168e3eac7b331ba5e0d46dc6dd67))
+
+
+### Bug Fixes
+
+* **search:** make the Explorer settle on large deep searches ([#4269](https://github.com/The-Vibe-Company/quivr/issues/4269)) ([4c6449d](https://github.com/The-Vibe-Company/quivr/commit/4c6449df5af231bb49c5e695edc0668fcde33ef6))
+* **web:** upgrade cross-spawn to clear GHSA-ghv9-86vm-4v8m ([#4273](https://github.com/The-Vibe-Company/quivr/issues/4273)) ([2400f47](https://github.com/The-Vibe-Company/quivr/commit/2400f47cdfa297e3e682d63204fecdd93dff6e05))
+
+## [2.17.1](https://github.com/The-Vibe-Company/quivr/compare/v2.17.0...v2.17.1) (2026-12-02)
+
+
+### Performance Improvements
+
+* **ingestion:** reuse photo derivatives across segmentation and embedding ([#4264](https://github.com/The-Vibe-Company/quivr/issues/4264)) ([1152e94](https://github.com/The-Vibe-Company/quivr/commit/1152e945f8e55d9b5b68fe002edb70bb42540141))
+* **newsroom-retrieve:** skip text-reranker batches fully replaced by the photo reranker (opt-in) ([#4265](https://github.com/The-Vibe-Company/quivr/issues/4265)) ([79b5700](https://github.com/The-Vibe-Company/quivr/commit/79b5700fb090a9ff2d2b30a34a07671392f22376))
+* **retrieval:** cut fast-mode hydration latency on large corpora ([#4266](https://github.com/The-Vibe-Company/quivr/issues/4266)) ([c042073](https://github.com/The-Vibe-Company/quivr/commit/c042073ca1c2ec06fefd9631f873b798e54cce58))
+
+## [2.17.0](https://github.com/The-Vibe-Company/quivr/compare/v2.16.0...v2.17.0) (2026-12-02)
+
+
+### Features
+
+* **embeddings:** opt in to shared vision for paired vectors ([#4261](https://github.com/The-Vibe-Company/quivr/issues/4261)) ([23af215](https://github.com/The-Vibe-Company/quivr/commit/23af215bb1a492bab0f82c0d754a27e6befadde5))
+* **newsroom-retrieve:** add opt-in fast photo full-frame fusion ([#4263](https://github.com/The-Vibe-Company/quivr/issues/4263)) ([16de9c8](https://github.com/The-Vibe-Company/quivr/commit/16de9c8fa40b34bb56c8fb880ea417d4459eb0ec))
+* **retrieval:** return closest photos flagged low-confidence when deep search abstains (opt-in) ([#4255](https://github.com/The-Vibe-Company/quivr/issues/4255)) ([2097f0f](https://github.com/The-Vibe-Company/quivr/commit/2097f0f973edb821cea9ffe8e5a5a54ea9a56cac))
+
+
+### Bug Fixes
+
+* **ci:** make the Go plugin SDK gate fail on vet and unit errors ([#4251](https://github.com/The-Vibe-Company/quivr/issues/4251)) ([258a204](https://github.com/The-Vibe-Company/quivr/commit/258a20473798f69b4c81b00e07ae86b59749be2d))
+
+
+### Performance Improvements
+
+* **ingestion:** reuse scalers and segmentation for photo ingestion ([#4257](https://github.com/The-Vibe-Company/quivr/issues/4257)) ([b000300](https://github.com/The-Vibe-Company/quivr/commit/b000300e8dfa7f1429b453218b64920bb87508db))
+* **postgres:** measure bulk-load cost against the parent commit ([#4253](https://github.com/The-Vibe-Company/quivr/issues/4253)) ([b6530c7](https://github.com/The-Vibe-Company/quivr/commit/b6530c724daec9c0c81686347d82029c1aa54586))
+
+## [2.16.0](https://github.com/The-Vibe-Company/quivr/compare/v2.15.1...v2.16.0) (2026-12-01)
+
+
+### Features
+
+* **retrieval:** fill deep pages cut short by relevance cutoffs (opt-in) ([#4248](https://github.com/The-Vibe-Company/quivr/issues/4248)) ([f1bd2bb](https://github.com/The-Vibe-Company/quivr/commit/f1bd2bb9b3315b9601abc745dd7461fadd7951ae))
+
+## [2.15.1](https://github.com/The-Vibe-Company/quivr/compare/v2.15.0...v2.15.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **retrieval:** make visual_regions full keep whole-image segments ([#4233](https://github.com/The-Vibe-Company/quivr/issues/4233)) ([1c2308b](https://github.com/The-Vibe-Company/quivr/commit/1c2308b4597936cadf8ecdff431c626011f82988))
+
+
+### Performance Improvements
+
+* **postgres:** cut per-record cost and contention of bulk ingestion ([#4231](https://github.com/The-Vibe-Company/quivr/issues/4231)) ([81bdb74](https://github.com/The-Vibe-Company/quivr/commit/81bdb74fd56caa4d69d375bb1818b76d1ecff6bc))
+
+## [2.15.0](https://github.com/The-Vibe-Company/quivr/compare/v2.14.0...v2.15.0) (2026-12-01)
+
+
+### Features
+
+* **plugins:** make multimodal.embed the default embedding plugin ([#4225](https://github.com/The-Vibe-Company/quivr/issues/4225)) ([1e25628](https://github.com/The-Vibe-Company/quivr/commit/1e25628daf843857220bb717f29363f3b2987983))
+
+
+### Bug Fixes
+
+* **retrieval:** let reranking correct cross-lingual false friends on photo search ([#4224](https://github.com/The-Vibe-Company/quivr/issues/4224)) ([a1bcf25](https://github.com/The-Vibe-Company/quivr/commit/a1bcf25cf4473cd89db78f184b1ddfae90bd61f0))
+* **retrieval:** make query vector cache eviction deterministic ([#4227](https://github.com/The-Vibe-Company/quivr/issues/4227)) ([a67f8bb](https://github.com/The-Vibe-Company/quivr/commit/a67f8bb323f72ad4f5a2b988a4fae0379bd408a5))
+
+## [2.14.0](https://github.com/The-Vibe-Company/quivr/compare/v2.13.0...v2.14.0) (2026-12-01)
+
+
+### Features
+
+* **ingestion:** attach a referenced media file to its metadata sidecar ([#4223](https://github.com/The-Vibe-Company/quivr/issues/4223)) ([50d15b5](https://github.com/The-Vibe-Company/quivr/commit/50d15b5a2c0ebdd6069c1584d8dbe79bc83c15ee))
+
+
+### Bug Fixes
+
+* **postgres:** concurrent identical Corpus creation returns the same Corpus ([#4220](https://github.com/The-Vibe-Company/quivr/issues/4220)) ([b012fe2](https://github.com/The-Vibe-Company/quivr/commit/b012fe2de3f89109b2b70e69258e696acbd08bc0))
+
+## [2.13.0](https://github.com/The-Vibe-Company/quivr/compare/v2.12.0...v2.13.0) (2026-12-01)
+
+
+### Features
+
+* **plugins:** Plugin API 0.25.0 depicted persons in CommonMetadata ([#4213](https://github.com/The-Vibe-Company/quivr/issues/4213)) ([453853c](https://github.com/The-Vibe-Company/quivr/commit/453853cc3a66a137006869365b23c26acac57415))
+* **retrieval:** add short-caption image-only routing, image-only bridge and T2I region filter ([#4212](https://github.com/The-Vibe-Company/quivr/issues/4212)) ([ae306a8](https://github.com/The-Vibe-Company/quivr/commit/ae306a855893287dd26b1b0617e3bcdcf8e76f54))
+
+
+### Bug Fixes
+
+* **ci:** remove recurring age-download and ingestion test flakes at the root ([#4218](https://github.com/The-Vibe-Company/quivr/issues/4218)) ([3713010](https://github.com/The-Vibe-Company/quivr/commit/371301086f2b86f97770bec2c317c0fc67c0fba4))
+* **modal:** forward every inference core env knob into the GPU container ([#4211](https://github.com/The-Vibe-Company/quivr/issues/4211)) ([e11fe3c](https://github.com/The-Vibe-Company/quivr/commit/e11fe3c6e4b2867d00a6092c02cfc1291dafaaf0))
+* **modal:** per-request opt-in and echo for score-changing VLM modes ([#4214](https://github.com/The-Vibe-Company/quivr/issues/4214)) ([ce666b6](https://github.com/The-Vibe-Company/quivr/commit/ce666b66d650ac66deb54b041fc91b463950c484))
+* **weaviate:** gate modality-gap fan-out on ready centroids and harden sampling ([#4215](https://github.com/The-Vibe-Company/quivr/issues/4215)) ([d6ccf95](https://github.com/The-Vibe-Company/quivr/commit/d6ccf9594eb754f83ef0092ec90fdb72ed44b3f1))
+
+
+### Performance Improvements
+
+* **weaviate:** enable RQ-8 full-precision rescoring and live HNSW recall knobs ([#4216](https://github.com/The-Vibe-Company/quivr/issues/4216)) ([5f263d6](https://github.com/The-Vibe-Company/quivr/commit/5f263d64c81c7e851acefea0bb4b30ec3b40131b))
+
+## [2.12.0](https://github.com/The-Vibe-Company/quivr/compare/v2.11.0...v2.12.0) (2026-12-01)
+
+
+### Features
+
+* **eval:** add conformal zero-relevance calibration and QPP Pareto diagnostic ([#4205](https://github.com/The-Vibe-Company/quivr/issues/4205)) ([e54a7f6](https://github.com/The-Vibe-Company/quivr/commit/e54a7f68a07143ab7c9181b2f0a140eedcc7e243))
+* **retrieval:** add aspect-decomposed VLM entity verification and image-only weak-caption rescue ([#4209](https://github.com/The-Vibe-Company/quivr/issues/4209)) ([3333767](https://github.com/The-Vibe-Company/quivr/commit/33337678c40ef8b6b2368260b3c13bdaf16b01f2))
+* **retrieval:** opt-in precision gates and GPU/S3 savings for newsroom.retrieve ([#4201](https://github.com/The-Vibe-Company/quivr/issues/4201)) ([2ac6aaa](https://github.com/The-Vibe-Company/quivr/commit/2ac6aaae60a1f9076c5240dd5451130ae79bd463))
+* **retrieval:** wire genre prior, VLM work-shedding/routing, visual reserve, and tail drop gap ([#4210](https://github.com/The-Vibe-Company/quivr/issues/4210)) ([ee22469](https://github.com/The-Vibe-Company/quivr/commit/ee22469ef3429c61419945f3941327dc8621bac4))
+* **weaviate:** add opt-in GR-CLIP modality-gap correction across shared-space corpora ([#4208](https://github.com/The-Vibe-Company/quivr/issues/4208)) ([c70ffe4](https://github.com/The-Vibe-Company/quivr/commit/c70ffe42ad000729a71c2fb7531ff02cf4baa4d3))
+
+
+### Bug Fixes
+
+* **modal:** propagate deploy-time reranker env vars into H100 and web containers ([#4197](https://github.com/The-Vibe-Company/quivr/issues/4197)) ([c83901e](https://github.com/The-Vibe-Company/quivr/commit/c83901e33bc7f0d9785619818dc09e13f33cb2f1))
+
+
+### Performance Improvements
+
+* **content:** cache Version blobs, batch record lookups, cache thumbnails ([#4202](https://github.com/The-Vibe-Company/quivr/issues/4202)) ([3d86fef](https://github.com/The-Vibe-Company/quivr/commit/3d86fef3a09139802d3313a7a15c093e5ad86023))
+* **explorer:** eliminate Explorer BFF and thumbnail proxy waterfalls ([#4204](https://github.com/The-Vibe-Company/quivr/issues/4204)) ([21699be](https://github.com/The-Vibe-Company/quivr/commit/21699be0aadf4b91572583420d543059e29b566a))
+* **modal:** optimize 1x H100 VLM and 4B reranker latency ([#4203](https://github.com/The-Vibe-Company/quivr/issues/4203)) ([a82f79f](https://github.com/The-Vibe-Company/quivr/commit/a82f79f0e7a1c2d2bb24af85d178aa11cf53d1a0))
+* **retrieval:** keep semantic scores across corpora and skip short-query tokenization ([#4200](https://github.com/The-Vibe-Company/quivr/issues/4200)) ([dc0096a](https://github.com/The-Vibe-Company/quivr/commit/dc0096ae0c756e528f97a0941b90c88f6389c337))
+
+## [2.11.0](https://github.com/The-Vibe-Company/quivr/compare/v2.10.4...v2.11.0) (2026-11-30)
+
+
+### Features
+
+* **retrieval:** region label filters, BM25 keyword operator and visual query template (Plugin API 0.24) ([#4193](https://github.com/The-Vibe-Company/quivr/issues/4193)) ([bca1e2d](https://github.com/The-Vibe-Company/quivr/commit/bca1e2d73bd248092be60b21b247286da0685fbf))
+* **search:** opt-in co-located Qwen3-VL-Reranker-2B multimodal photo reranking ([#4192](https://github.com/The-Vibe-Company/quivr/issues/4192)) ([d9c0193](https://github.com/The-Vibe-Company/quivr/commit/d9c0193c5e4706eeaee76fd0c91635a58c4f39de))
+
+
+### Bug Fixes
+
+* **image-ingestion:** preview renditions, clean joint text, persons, UTC dates, multilingual XMP and upright WebP crops ([#4191](https://github.com/The-Vibe-Company/quivr/issues/4191)) ([718409f](https://github.com/The-Vibe-Company/quivr/commit/718409f05439e0705482cf3c09e6bf4dddbfb2f5))
+* **newsroom-retrieve:** visual-aware photo reranking, depth monotonicity and relevance floor ([#4188](https://github.com/The-Vibe-Company/quivr/issues/4188)) ([728fe0f](https://github.com/The-Vibe-Company/quivr/commit/728fe0fd87f86f4eb3f6fe60825f1bccbcc3f42f))
+
+
+### Performance Improvements
+
+* **docker:** optimize Dockerfile layer caching and .dockerignore ([#4196](https://github.com/The-Vibe-Company/quivr/issues/4196)) ([f963183](https://github.com/The-Vibe-Company/quivr/commit/f9631836c68329f859832aad6c6548e4e064a889))
+* **search:** overlap keyword fallback with vector search and cache absent hydrations ([#4190](https://github.com/The-Vibe-Company/quivr/issues/4190)) ([661c6c2](https://github.com/The-Vibe-Company/quivr/commit/661c6c2ba8c7085a2b7724c69b6bb353232f676b))
+* **search:** overlap record lookup reads and keep stale modality rejections ([#4187](https://github.com/The-Vibe-Company/quivr/issues/4187)) ([46f0c4e](https://github.com/The-Vibe-Company/quivr/commit/46f0c4e8a3c174595ffc77eb0d44107f0f08600a))
+
+## [2.10.4](https://github.com/The-Vibe-Company/quivr/compare/v2.10.3...v2.10.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **api,explorer:** recover panics in record lookup workers and trim Explorer prefetch requests ([#4185](https://github.com/The-Vibe-Company/quivr/issues/4185)) ([c01848b](https://github.com/The-Vibe-Company/quivr/commit/c01848bfa2cd44c4007bf176ad2d046baf287621))
+* **modal:** prevent multi-slice PIL image close while CPU prefetch is active ([#4186](https://github.com/The-Vibe-Company/quivr/issues/4186)) ([5a47772](https://github.com/The-Vibe-Company/quivr/commit/5a477724b8c24bc144eeb613038aa6b4522a7598))
+* **weaviate:** treat confirmed-missing legacy collection as purged ([#4181](https://github.com/The-Vibe-Company/quivr/issues/4181)) ([0d11a1a](https://github.com/The-Vibe-Company/quivr/commit/0d11a1ab9e067fd9652ef34a5e4583646249a82c))
+
+
+### Performance Improvements
+
+* **facets:** merge snapshots when other corpora have empty buckets ([#4182](https://github.com/The-Vibe-Company/quivr/issues/4182)) ([e05a84c](https://github.com/The-Vibe-Company/quivr/commit/e05a84cd12f7dfa2ad21ed134e0a54ddf78e4292))
+* **modal:** enable torchvision image processor backend for EmbeddingGemma 2 ([#4180](https://github.com/The-Vibe-Company/quivr/issues/4180)) ([239179f](https://github.com/The-Vibe-Company/quivr/commit/239179fbcaa927772433944bc2ef30bf9efc5900))
+* **search:** parallelize cold hydration shards and overlap blob reads ([#4183](https://github.com/The-Vibe-Company/quivr/issues/4183)) ([a4d3a32](https://github.com/The-Vibe-Company/quivr/commit/a4d3a322e6799efad8cecbfe828c5bc2e3320cdc))
+
+## [2.10.3](https://github.com/The-Vibe-Company/quivr/compare/v2.10.2...v2.10.3) (2026-11-30)
+
+
+### Performance Improvements
+
+* **explorer:** read search and browse rows with one record lookup ([#4178](https://github.com/The-Vibe-Company/quivr/issues/4178)) ([19168b2](https://github.com/The-Vibe-Company/quivr/commit/19168b211e9ce236662c7828d29ff9316c181c00))
+
+## [2.10.2](https://github.com/The-Vibe-Company/quivr/compare/v2.10.1...v2.10.2) (2026-11-30)
+
+
+### Performance Improvements
+
+* **facets:** count snapshot fields in one filter-values pass ([#4176](https://github.com/The-Vibe-Company/quivr/issues/4176)) ([e249504](https://github.com/The-Vibe-Company/quivr/commit/e249504dba31c37d6fe1ae9838d6fc6e71ef2744))
+* **modal:** overlap embed CPU preprocessing with the GPU forward (1-deep prefetch) ([#4171](https://github.com/The-Vibe-Company/quivr/issues/4171)) ([976f392](https://github.com/The-Vibe-Company/quivr/commit/976f392f55eb0b6f8bb32fc43c32cb3ebdb8cbf1))
+* **search:** shard cold hydration under one shared snapshot ([#4177](https://github.com/The-Vibe-Company/quivr/issues/4177)) ([951ceec](https://github.com/The-Vibe-Company/quivr/commit/951ceec8108fad1332caf085ae2dfbb76e06e401))
+* **text-embed:** send 32-image requests and route live uploads on the live lane ([#4170](https://github.com/The-Vibe-Company/quivr/issues/4170)) ([7570882](https://github.com/The-Vibe-Company/quivr/commit/757088205072634468f1a9af7e80051961a515b5))
+* **weaviate:** coalesce concurrent bulk Publish calls into one batch ([#4172](https://github.com/The-Vibe-Company/quivr/issues/4172)) ([64449e8](https://github.com/The-Vibe-Company/quivr/commit/64449e8ae7a55c5cba06fc62c461cebce50b497f))
+* **weaviate:** coalesce concurrent bulk PublishEmbeddings calls into one batch ([#4175](https://github.com/The-Vibe-Company/quivr/issues/4175)) ([3266f52](https://github.com/The-Vibe-Company/quivr/commit/3266f520bcec8d70ffe33e8d1f5b3a40d8612347))
+
+## [2.10.1](https://github.com/The-Vibe-Company/quivr/compare/v2.10.0...v2.10.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **modal:** preserve float32 pixel_values on CUDA for &gt;=0.999999 multimodal cosine parity ([#4169](https://github.com/The-Vibe-Company/quivr/issues/4169)) ([d50efb4](https://github.com/The-Vibe-Company/quivr/commit/d50efb479f3329ea7fdd94c854a667a4e6dac516))
+* **postgres:** short-circuit spaceOwnerPresence when generation lacks owner coverage ([#4168](https://github.com/The-Vibe-Company/quivr/issues/4168)) ([f8fbb0c](https://github.com/The-Vibe-Company/quivr/commit/f8fbb0c2bfddacc572390e2a929f8274c18e3063))
+
+
+### Performance Improvements
+
+* **bulk-ingest:** raise configurable bulk limiter ceiling, widen commit batching, and remove dispatch ticker stalls ([#4164](https://github.com/The-Vibe-Company/quivr/issues/4164)) ([e488912](https://github.com/The-Vibe-Company/quivr/commit/e48891295a0f36259255c977ab53bc16c2cb966f))
+* **ingestion,image-metadata:** cascade thumbnail downscale, cache extension schemas, and eliminate S3 double-upload ([#4165](https://github.com/The-Vibe-Company/quivr/issues/4165)) ([f3abe56](https://github.com/The-Vibe-Company/quivr/commit/f3abe5691450c4fe9d03e8a90ce6c336e8ebca0a))
+* **modal:** direct BF16 text forward, 64-item bulk batches, and L0/L2 lane isolation ([#4162](https://github.com/The-Vibe-Company/quivr/issues/4162)) ([b309634](https://github.com/The-Vibe-Company/quivr/commit/b309634012130f32c1dbf6a1024afc8c6020ad7c))
+* **modal:** eliminate H100 bulk embedder 640-token AIMD starvation cliff ([#4160](https://github.com/The-Vibe-Company/quivr/issues/4160)) ([01cd58f](https://github.com/The-Vibe-Company/quivr/commit/01cd58f54cff860dafe13fea73815e3fe4837180))
+* **modal:** parallelize image prep, direct BF16 multimodal forward, and modality-aware H100 scheduler ([#4163](https://github.com/The-Vibe-Company/quivr/issues/4163)) ([e167b5a](https://github.com/The-Vibe-Company/quivr/commit/e167b5a402fe342c4dee33ce808724fa9515c630))
+* **rebuild,weaviate:** unpin gRPC pool with larger HTTP/2 windows, overlap metadata in coverStage, and honor embedding prefetch ([#4166](https://github.com/The-Vibe-Company/quivr/issues/4166)) ([c814753](https://github.com/The-Vibe-Company/quivr/commit/c81475335b4277d8592066e8f3637d11caec3e90))
+* **text-embed,sdk:** add cross-version image batcher, priority headers, pooled blob reads, and fast validation ([#4167](https://github.com/The-Vibe-Company/quivr/issues/4167)) ([3cbfa48](https://github.com/The-Vibe-Company/quivr/commit/3cbfa48cbdd9c56d702477745dfed411eb82039b))
+
+## [2.10.0](https://github.com/The-Vibe-Company/quivr/compare/v2.9.0...v2.10.0) (2026-11-30)
+
+
+### Features
+
+* **alerts:** apply opt-in FP32 title-NLI to standalone described alerts ([#4158](https://github.com/The-Vibe-Company/quivr/issues/4158)) ([967071c](https://github.com/The-Vibe-Company/quivr/commit/967071cedcfb267e8ee6ac2d2d7356c5b0ad5a37))
+
+## [2.9.0](https://github.com/The-Vibe-Company/quivr/compare/v2.8.0...v2.9.0) (2026-11-30)
+
+
+### Features
+
+* **alerts:** add opt-in CPU FP32 ONNX title-NLI soft features to classify backend ([#4156](https://github.com/The-Vibe-Company/quivr/issues/4156)) ([2a6ab3e](https://github.com/The-Vibe-Company/quivr/commit/2a6ab3eb357e6197c46dbca4f269e54922b74518))
+* **alerts:** default to polarity-aware classify rubric and add optional article probes ([#4145](https://github.com/The-Vibe-Company/quivr/issues/4145)) ([596a3dd](https://github.com/The-Vibe-Company/quivr/commit/596a3dd875436035345b9862f866d957067acc7c))
+* **newsroom-retrieve:** add gap-gated MOOR, joint/CV progressive depth, and opt-in bimodal interleaving ([#4151](https://github.com/The-Vibe-Company/quivr/issues/4151)) ([5eaeedf](https://github.com/The-Vibe-Company/quivr/commit/5eaeedfdfc79bea3cb0be1dc25a465dd0f18b040))
+* **newsroom-retrieve:** add zscore/asinh_rrf fusion, Stage-3 cross-modal symmetry, and CARZ calibration ([#4136](https://github.com/The-Vibe-Company/quivr/issues/4136)) ([6fd1cbf](https://github.com/The-Vibe-Company/quivr/commit/6fd1cbf548da158e22a075ff9b78c6c3955e78e3))
+* **railway:** forward EMBED_ENCODING_FORMAT to text.embed ([#4144](https://github.com/The-Vibe-Company/quivr/issues/4144)) ([afd5458](https://github.com/The-Vibe-Company/quivr/commit/afd54589f2705d5c95a7b8e2f05ca5a148940309))
+* **signals:** add a pure-Go streaming ingestion signals engine ([#4137](https://github.com/The-Vibe-Company/quivr/issues/4137)) ([0fe989a](https://github.com/The-Vibe-Company/quivr/commit/0fe989a2361591d658431622f7b72d9e6559eaa9))
+* **signals:** add approximation-aware numeric and date slot discrepancy detector ([#4148](https://github.com/The-Vibe-Company/quivr/issues/4148)) ([80b74ff](https://github.com/The-Vibe-Company/quivr/commit/80b74ffca984aab38f5740cd8f73bdd28fee2807))
+* **signals:** add multilingual quoted-source attribution and Arabic anchor normalization ([#4155](https://github.com/The-Vibe-Company/quivr/issues/4155)) ([5fe4a3c](https://github.com/The-Vibe-Company/quivr/commit/5fe4a3cb68932852f0633a938237d117394078f8))
+* **signals:** add quote-stripped and rewritten relay detection ([#4147](https://github.com/The-Vibe-Company/quivr/issues/4147)) ([a8efeef](https://github.com/The-Vibe-Company/quivr/commit/a8efeef9712ec1dfbf651711c88cd3fe1082f6a6))
+* **signals:** add shared-prefix framing tone adapter and JSON signal report ([#4141](https://github.com/The-Vibe-Company/quivr/issues/4141)) ([fbb6864](https://github.com/The-Vibe-Company/quivr/commit/fbb686419cb38a76623c1837ffc687dcaa7a3671))
+* **signals:** attach cluster lead numeric and date discrepancies to SignalReport ([#4152](https://github.com/The-Vibe-Company/quivr/issues/4152)) ([9e6170f](https://github.com/The-Vibe-Company/quivr/commit/9e6170f99db08fcad63b23a8fec27a198832bb35))
+
+
+### Bug Fixes
+
+* **modal,text-embed,railway:** fit long classify articles, age L1/L2 past L0, send base64 embeddings, forward classify env ([#4135](https://github.com/The-Vibe-Company/quivr/issues/4135)) ([fda9a57](https://github.com/The-Vibe-Company/quivr/commit/fda9a57c8cbfa185791d7cd5339814b73ce9084c))
+* **text-embed:** eliminate flake in batching_disabled_is_never_held test ([#4149](https://github.com/The-Vibe-Company/quivr/issues/4149)) ([67db703](https://github.com/The-Vibe-Company/quivr/commit/67db7039bc250fc7cae67d1492487e1b3239f02b))
+
+
+### Performance Improvements
+
+* **cpu-embeddings,text-embed:** bound query token cap, warm encoder, pool loopback ([#4140](https://github.com/The-Vibe-Company/quivr/issues/4140)) ([fb24153](https://github.com/The-Vibe-Company/quivr/commit/fb2415344eb00839e32cd318bbb004ec7a269481))
+* **postgres:** count dates from the index and keep facet plans on hashes ([#4146](https://github.com/The-Vibe-Company/quivr/issues/4146)) ([bce1bf4](https://github.com/The-Vibe-Company/quivr/commit/bce1bf441ff115a8bb59ea1c145bed58119bb762))
+* **postgres:** sync metadata filter entries per statement ([#4139](https://github.com/The-Vibe-Company/quivr/issues/4139)) ([ec46321](https://github.com/The-Vibe-Company/quivr/commit/ec46321c4766edb4eb1e5fe0d94b30be01ea4ced))
+* **rebuild:** coalesce per-Version work-lease writes into shared statements ([#4157](https://github.com/The-Vibe-Company/quivr/issues/4157)) ([263fd50](https://github.com/The-Vibe-Company/quivr/commit/263fd504b6b21b5fb4ee3c05d409ead8385416c6))
+* **retrieval:** overlap search authorization with routing reads (one fewer Postgres RTT per warm search) ([#4153](https://github.com/The-Vibe-Company/quivr/issues/4153)) ([89cafcf](https://github.com/The-Vibe-Company/quivr/commit/89cafcfbc79eb31d8efd27275f831c676fe7cbe1))
+* **search:** read multi-corpus routing concurrently and time the search queue ([#4154](https://github.com/The-Vibe-Company/quivr/issues/4154)) ([6489d41](https://github.com/The-Vibe-Company/quivr/commit/6489d41e80a2e0697368cc2580eb26d2ad939942))
+* **text-embed:** coalesce document batches under bulk load ([#4143](https://github.com/The-Vibe-Company/quivr/issues/4143)) ([d355b49](https://github.com/The-Vibe-Company/quivr/commit/d355b495b773bf064a0e145eced38673242880ae))
+
+## [2.8.0](https://github.com/The-Vibe-Company/quivr/compare/v2.7.1...v2.8.0) (2026-11-29)
+
+
+### Features
+
+* **alerts:** add an open /v1/classify classifier backend ([#4133](https://github.com/The-Vibe-Company/quivr/issues/4133)) ([955ecf4](https://github.com/The-Vibe-Company/quivr/commit/955ecf47339d31793c7a00a64a915cc5bede5a17))
+* **modal,http-rerank:** add unified 1x H100 co-located inference server with priority lanes and /v1/classify ([#4128](https://github.com/The-Vibe-Company/quivr/issues/4128)) ([bab2db6](https://github.com/The-Vibe-Company/quivr/commit/bab2db6909bce38af7744ccd8a7c53f92acfebf7))
+* **multimodal:** add joint photo embeddings, 2D I2I crops, and photo-aware retrieval ([#4126](https://github.com/The-Vibe-Company/quivr/issues/4126)) ([2caa314](https://github.com/The-Vibe-Company/quivr/commit/2caa314df9ee12bf83b0bdaa9ec4d0f7fca2dad8))
+* **newsml-g2:** unify NewsML-G2 2.34 photo extraction and metadata hierarchy ([#4125](https://github.com/The-Vibe-Company/quivr/issues/4125)) ([2bf6858](https://github.com/The-Vibe-Company/quivr/commit/2bf6858aa09ce45489bedb3bd9cb6249787b9fb6))
+* **newsroom-retrieve:** unify rerank rubric, gate blend by confidence, add MAP progressive depth ([#4134](https://github.com/The-Vibe-Company/quivr/issues/4134)) ([80f9a06](https://github.com/The-Vibe-Company/quivr/commit/80f9a06c9c7f6e07bc4864d48022b18c5fc08fce))
+
+
+### Bug Fixes
+
+* **modal:** resolve inference_h100 image build order, pip pin, and bulk budget collapse ([#4132](https://github.com/The-Vibe-Company/quivr/issues/4132)) ([9b52d6d](https://github.com/The-Vibe-Company/quivr/commit/9b52d6d152bdcb10164e796476747a867ab82cd2))
+* **postgres:** bind single-field facet placeholders once and speed up facet misses ([#4129](https://github.com/The-Vibe-Company/quivr/issues/4129)) ([59dfb88](https://github.com/The-Vibe-Company/quivr/commit/59dfb88b5d85b2ec3fc6a44104bd4ca640a35dbf))
+
+
+### Performance Improvements
+
+* **check:** run check groups and guards side by side, add check-changed ([#4123](https://github.com/The-Vibe-Company/quivr/issues/4123)) ([3a00254](https://github.com/The-Vibe-Company/quivr/commit/3a00254c76cd6f5e879c23408984f8bbbbfc8b87))
+* **rebuild:** batch rebuild publishing, cache step routing, and collapse per-record N+1 ([#4130](https://github.com/The-Vibe-Company/quivr/issues/4130)) ([9b544f4](https://github.com/The-Vibe-Company/quivr/commit/9b544f4b4d1b85132dc0ce947998b22705deaf43))
+* **retrieval,text-embed:** decouple query encoding from ingestion pool and expand query LRU ([#4127](https://github.com/The-Vibe-Company/quivr/issues/4127)) ([f0cb429](https://github.com/The-Vibe-Company/quivr/commit/f0cb4295e401b630ebd4fc2d006f3c8a94bd207d))
+* **weaviate,retrieval:** overlap query encoding with the keyword leg and collapse dense depth ladder ([#4131](https://github.com/The-Vibe-Company/quivr/issues/4131)) ([08e7cb4](https://github.com/The-Vibe-Company/quivr/commit/08e7cb4b264bedfaab4e932b4047fd2a4880220d))
+
+## [2.7.1](https://github.com/The-Vibe-Company/quivr/compare/v2.7.0...v2.7.1) (2026-11-29)
+
+
+### Performance Improvements
+
+* **ingestion:** accelerate float32 plugin decode, tokenizer IPC, page cleanup, and bulk floor ([#4122](https://github.com/The-Vibe-Company/quivr/issues/4122)) ([6c382b7](https://github.com/The-Vibe-Company/quivr/commit/6c382b7e2676131447d849d676c00671023e0424))
+* **postgres:** accelerate facets, space coverage, and hydration ([#4120](https://github.com/The-Vibe-Company/quivr/issues/4120)) ([4321d4a](https://github.com/The-Vibe-Company/quivr/commit/4321d4a71e2dbfc0fb5be984a2c8d0a1404f0282))
+* **postgres:** fix rebuild auto-activation, validation churn, and lock starvation ([#4118](https://github.com/The-Vibe-Company/quivr/issues/4118)) ([9c19f40](https://github.com/The-Vibe-Company/quivr/commit/9c19f409c425bfb745355b2891edf613f1698001))
+
+## [2.7.0](https://github.com/The-Vibe-Company/quivr/compare/v2.6.1...v2.7.0) (2026-11-29)
+
+
+### Features
+
+* **web:** add Demo Tester Army endpoint and Playwright canary suite ([#4114](https://github.com/The-Vibe-Company/quivr/issues/4114)) ([123f5c1](https://github.com/The-Vibe-Company/quivr/commit/123f5c1ecf65d9f48fdddc95b282a9e804901a1d))
+
+
+### Bug Fixes
+
+* **web:** prevent mobile portrait photo overflow and harden tester army rail sweep ([#4116](https://github.com/The-Vibe-Company/quivr/issues/4116)) ([caecc31](https://github.com/The-Vibe-Company/quivr/commit/caecc311135395a6167aacf806812e3956dc6363))
+
+## [2.6.1](https://github.com/The-Vibe-Company/quivr/compare/v2.6.0...v2.6.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **web:** polish Explorer after Challenger audit: a11y targets, gallery semantics, dead code ([#4112](https://github.com/The-Vibe-Company/quivr/issues/4112)) ([72e9aec](https://github.com/The-Vibe-Company/quivr/commit/72e9aecb55dedb7f7afda34040f3dd5404354e7a))
+* **web:** prevent stale-cursor loadMore on Explorer mode switch and harden cold image browse ([#4111](https://github.com/The-Vibe-Company/quivr/issues/4111)) ([5932b08](https://github.com/The-Vibe-Company/quivr/commit/5932b0896de456b3be0009d1aabc3abebb8f9f65))
+
+## [2.6.0](https://github.com/The-Vibe-Company/quivr/compare/v2.5.2...v2.6.0) (2026-11-29)
+
+
+### Features
+
+* **web:** integrate redesigned multimodal Explorer and retire Images tab ([#4108](https://github.com/The-Vibe-Company/quivr/issues/4108)) ([2ba3ec9](https://github.com/The-Vibe-Company/quivr/commit/2ba3ec984e4cb4401635d98daab6b2d450db7923))
+* **web:** support unified multimodal search in Explorer facade ([#4106](https://github.com/The-Vibe-Company/quivr/issues/4106)) ([c7a9261](https://github.com/The-Vibe-Company/quivr/commit/c7a9261c3e97d138d13759a79574cfd7847da301))
+
+
+### Bug Fixes
+
+* **retrieval,web:** scope plugin modality checks to target routes and harden mixed-corpus fan-out ([#4109](https://github.com/The-Vibe-Company/quivr/issues/4109)) ([8ceb416](https://github.com/The-Vibe-Company/quivr/commit/8ceb41608a9ac36104c4d0b5874879bffe01100e))
+
+## [2.5.2](https://github.com/The-Vibe-Company/quivr/compare/v2.5.1...v2.5.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **retrieval,web:** raise retrieval deadlines and Explorer timeouts ([#4103](https://github.com/The-Vibe-Company/quivr/issues/4103)) ([bb97101](https://github.com/The-Vibe-Company/quivr/commit/bb971014ff702405024706ea5c8a990caef611a8))
+
+## [2.5.1](https://github.com/The-Vibe-Company/quivr/compare/v2.5.0...v2.5.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **web:** handle mixed text-only and multimodal corpora on Images page ([#4101](https://github.com/The-Vibe-Company/quivr/issues/4101)) ([3766311](https://github.com/The-Vibe-Company/quivr/commit/3766311271eb5de57e9183d4abd4e594cc15a675))
+
+## [2.5.0](https://github.com/The-Vibe-Company/quivr/compare/v2.4.1...v2.5.0) (2026-11-29)
+
+
+### Features
+
+* **deploy:** bundle image-metadata and object-storage-prefix in multicall binaries ([#4090](https://github.com/The-Vibe-Company/quivr/issues/4090)) ([270a3ea](https://github.com/The-Vibe-Company/quivr/commit/270a3eadab12f19a5146abdc9c9c70ce865310f5))
+* **modal:** enable multimodal image and text encoding on embeddinggemma-2 ([#4089](https://github.com/The-Vibe-Company/quivr/issues/4089)) ([ae00e30](https://github.com/The-Vibe-Company/quivr/commit/ae00e303ab6fb35d85e31fb68e5b40a571c0888a))
+* **multimodal:** add HTTP image query, modality filter, and post-recheck media thumbnails ([#4099](https://github.com/The-Vibe-Company/quivr/issues/4099)) ([74d0ed3](https://github.com/The-Vibe-Company/quivr/commit/74d0ed31d989a024ba6db28407f15d6537435168))
+* **multimodal:** add image preview derivative, Stage-1 fast lexical, and text-embed image indexing ([#4098](https://github.com/The-Vibe-Company/quivr/issues/4098)) ([164e145](https://github.com/The-Vibe-Company/quivr/commit/164e1458392fef03e4a6cbdf03b700729425e36a))
+* **multimodal:** add Plugin API 0.23.0 multimodal contracts and Weaviate modality projection ([#4093](https://github.com/The-Vibe-Company/quivr/issues/4093)) ([4845268](https://github.com/The-Vibe-Company/quivr/commit/484526829f7bb04ed67a7837c44555016601ab44))
+* **newsml-g2:** extract photo captions and remoteContent rendition metadata ([#4088](https://github.com/The-Vibe-Company/quivr/issues/4088)) ([3de26e3](https://github.com/The-Vibe-Company/quivr/commit/3de26e34d723b4b1ee16f4f7aaf47135d31cbb72))
+* **newsroom-retrieve:** add multimodal v0.3.0 retrieval with per-modality calibration ([#4097](https://github.com/The-Vibe-Company/quivr/issues/4097)) ([553d0e9](https://github.com/The-Vibe-Company/quivr/commit/553d0e900e72dd7ec9b1d6b997766508cbe44c7c))
+* **web:** add dedicated Images page with Text-to-Image and Image-to-Image search ([#4100](https://github.com/The-Vibe-Company/quivr/issues/4100)) ([3344109](https://github.com/The-Vibe-Company/quivr/commit/33441095032bee6790e47f1a93381d28bd500d7b))
+* **web:** add image upload endpoint, UploadImage modal, and S3 images preset ([#4094](https://github.com/The-Vibe-Company/quivr/issues/4094)) ([0dcaf67](https://github.com/The-Vibe-Company/quivr/commit/0dcaf672d96a529f95a1b8323e1379f1831e0ace))
+* **web:** show image thumbnails, EXIF metadata, and modality filter in Explorer ([#4095](https://github.com/The-Vibe-Company/quivr/issues/4095)) ([d44d9e8](https://github.com/The-Vibe-Company/quivr/commit/d44d9e868a66fd39943abb7bbe201f2640773b09))
+* **web:** stream image part content and describe image records ([#4091](https://github.com/The-Vibe-Company/quivr/issues/4091)) ([a9bb387](https://github.com/The-Vibe-Company/quivr/commit/a9bb38788528321d001694363b0674d87283e7f4))
+
+
+### Bug Fixes
+
+* **modal:** unify text and image encoding into single [@modal](https://github.com/modal).batched method ([#4096](https://github.com/The-Vibe-Company/quivr/issues/4096)) ([b28a073](https://github.com/The-Vibe-Company/quivr/commit/b28a0735ddf7ed8f2d6ee264e4ed5ed18a7c5599))
+
+## [2.4.1](https://github.com/The-Vibe-Company/quivr/compare/v2.4.0...v2.4.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **web:** fall back to lexical search in Explorer on model_unavailable ([#4086](https://github.com/The-Vibe-Company/quivr/issues/4086)) ([67bba7c](https://github.com/The-Vibe-Company/quivr/commit/67bba7cf9a0df95526ec2c585b68e956017ca9f4))
+
+## [2.4.0](https://github.com/The-Vibe-Company/quivr/compare/v2.3.1...v2.4.0) (2026-11-28)
+
+
+### Features
+
+* **multimodal:** add image blob parts, engine-owned derivatives, rich image normalizer, and ACL content endpoint ([#4084](https://github.com/The-Vibe-Company/quivr/issues/4084)) ([bd61fd8](https://github.com/The-Vibe-Company/quivr/commit/bd61fd8259d8abdeeb1dff7a4ae22048f60861b9))
+
+
+### Performance Improvements
+
+* **backfill,workqueue:** batch backfill coverage/publish and add process-wide AIMD BulkLimiter ([#4082](https://github.com/The-Vibe-Company/quivr/issues/4082)) ([ab9635b](https://github.com/The-Vibe-Company/quivr/commit/ab9635b31d26bb3f49a6a6c71f6d94ab55e41474))
+* **content:** eliminate vector file S3 readback and add batched canonical version reader ([#4078](https://github.com/The-Vibe-Company/quivr/issues/4078)) ([50fba15](https://github.com/The-Vibe-Company/quivr/commit/50fba1524f1818399238952043ab02c03b0f58d8))
+* **modal,eval:** add dynamic rerank batching, fast multilingual rerankers, and Pareto sweep harness ([#4081](https://github.com/The-Vibe-Company/quivr/issues/4081)) ([294cb0b](https://github.com/The-Vibe-Company/quivr/commit/294cb0b5a79ff7a6bf2a5ed44170cc21ee0f49ba))
+* **newsroom-retrieve:** gate recall band by limit, add 3-tier adaptive cascade, and bound rerank fallback ([#4074](https://github.com/The-Vibe-Company/quivr/issues/4074)) ([46dd94a](https://github.com/The-Vibe-Company/quivr/commit/46dd94a70505dc21e1c603ef2280fef97a4e1234))
+* **rebuild:** pipeline fetch-embed-publish, batch rebuild cover/metadata, and remove 200ms step sleep ([#4083](https://github.com/The-Vibe-Company/quivr/issues/4083)) ([364781d](https://github.com/The-Vibe-Company/quivr/commit/364781dce82a34a11de47042a597344ffb740129))
+* **text-embed:** batch paged segments, deduplicate tokenization, reuse HTTP pool, and add query-first AIMD ([#4075](https://github.com/The-Vibe-Company/quivr/issues/4075)) ([d10d8ac](https://github.com/The-Vibe-Company/quivr/commit/d10d8acc6cbf63de7f9e1e3e33c83405aa2cfb6a))
+* **weaviate:** add unified PublishDocuments batching and bulk-class gRPC write isolation ([#4076](https://github.com/The-Vibe-Company/quivr/issues/4076)) ([56ce0d9](https://github.com/The-Vibe-Company/quivr/commit/56ce0d9ac400614fe677339f81704a613ef1eb5e))
+
+## [2.3.1](https://github.com/The-Vibe-Company/quivr/compare/v2.3.0...v2.3.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **core:** clean up dead ingest mapper, MaxBytesError precedence, racy retry sleep, and zero-delta flush ([#4068](https://github.com/The-Vibe-Company/quivr/issues/4068)) ([ebcb3d5](https://github.com/The-Vibe-Company/quivr/commit/ebcb3d5eac7b5b2579f06af5f3ad24c4ec1aeaed))
+* **orchestration:** detach retry context on attempt timeout and bound workqueue pool pressure ([#4067](https://github.com/The-Vibe-Company/quivr/issues/4067)) ([3ee5390](https://github.com/The-Vibe-Company/quivr/commit/3ee5390c56bdcb1b3e518bc6d00796ec973bf293))
+* **weaviate:** remove test hook, drop sleeps, and harden jsonStream RFC-8259 parity ([#4072](https://github.com/The-Vibe-Company/quivr/issues/4072)) ([72db75b](https://github.com/The-Vibe-Company/quivr/commit/72db75b34d5d23a1083fee4600e80baf375cbd77))
+
+
+### Performance Improvements
+
+* **httpapi:** eliminate double search decode, add 503 panic guard, and verify fault matrix ([#4064](https://github.com/The-Vibe-Company/quivr/issues/4064)) ([a9960b5](https://github.com/The-Vibe-Company/quivr/commit/a9960b532be98e669b7b94e1108389f544b37253))
+* **httpapi:** single-pass batch decode and bounded ingest admission ([#4056](https://github.com/The-Vibe-Company/quivr/issues/4056)) ([167b871](https://github.com/The-Vibe-Company/quivr/commit/167b871e59ede60379d807401c39f1fdfce54df3))
+* **ingestion:** decouple Stage-2 enrichment from Stage-1 receipt slots ([#4054](https://github.com/The-Vibe-Company/quivr/issues/4054)) ([b061669](https://github.com/The-Vibe-Company/quivr/commit/b061669f5b40e414046ec90adadf8153c95c75ad))
+* **pluginhttp:** cache incremental search transcripts, presize devhost reads, and add transport breaker ([#4066](https://github.com/The-Vibe-Company/quivr/issues/4066)) ([c6ada4a](https://github.com/The-Vibe-Company/quivr/commit/c6ada4a68cdd1a32e55c297c7e3b12b9fc76ae61))
+* **postgres:** batch segment and compact-embedding writes with sorted unnest ([#4063](https://github.com/The-Vibe-Company/quivr/issues/4063)) ([086339b](https://github.com/The-Vibe-Company/quivr/commit/086339b8fe209644df51d08716032138db9442a3))
+* **postgres:** collapse search control-plane queries, singleflight visibility snapshots, and harden hydrate shards ([#4070](https://github.com/The-Vibe-Company/quivr/issues/4070)) ([f0e1afa](https://github.com/The-Vibe-Company/quivr/commit/f0e1afa8e4ecc9c2d28b1c9b32cd5455d09439a8))
+* **postgres:** cut accept replay round trips and harden deadlock retry ([#4057](https://github.com/The-Vibe-Company/quivr/issues/4057)) ([165b7fb](https://github.com/The-Vibe-Company/quivr/commit/165b7fb615050295ec2f93ae3fd501c7e7fe89f6))
+* **retrieval:** parallelize route resolution, add panic recovery, and dedupe ACL fallbacks ([#4062](https://github.com/The-Vibe-Company/quivr/issues/4062)) ([4cd439e](https://github.com/The-Vibe-Company/quivr/commit/4cd439ea9ad1be87ca41d20494207e52e3754d9e))
+* **retrieval:** scale QueryVectorCache hit path and harden panic/outage resilience ([#4059](https://github.com/The-Vibe-Company/quivr/issues/4059)) ([008c572](https://github.com/The-Vibe-Company/quivr/commit/008c5728479bdfb46a0aeae814aeb777df4d60f5))
+* **s3:** skip redundant readback on verified put and use sized reads ([#4055](https://github.com/The-Vibe-Company/quivr/issues/4055)) ([10c491a](https://github.com/The-Vibe-Company/quivr/commit/10c491a1e91c7ff158b96abf99ef9a5210e6eef6))
+* **weaviate:** add gRPC connection pool, error classification, and circuit breaker ([#4058](https://github.com/The-Vibe-Company/quivr/issues/4058)) ([4b442f0](https://github.com/The-Vibe-Company/quivr/commit/4b442f00e0d38f9441bfed17d77fa319245971c3))
+* **weaviate:** optimize HTTP decode, filter rendering, parallel visibility, and panic safety ([#4065](https://github.com/The-Vibe-Company/quivr/issues/4065)) ([65bce5d](https://github.com/The-Vibe-Company/quivr/commit/65bce5d723ea51ed310740ec57214adcab5c9ed8))
+* **weaviate:** retry only failed batch objects and parallelize lost-response verification ([#4071](https://github.com/The-Vibe-Company/quivr/issues/4071)) ([c01b00a](https://github.com/The-Vibe-Company/quivr/commit/c01b00a282dd9b66a4bdfff8334237c055fd87cd))
+
+## [2.3.0](https://github.com/The-Vibe-Company/quivr/compare/v2.2.0...v2.3.0) (2026-11-28)
+
+
+### Features
+
+* **core:** harden search reliability, observability, and bulk ingestion ([#4046](https://github.com/The-Vibe-Company/quivr/issues/4046)) ([545ecca](https://github.com/The-Vibe-Company/quivr/commit/545ecca34a5ce30cb4d1a18a95f10da60412c6d7))
+* **deploy:** bundle newsroom-retrieve and add generic Modal reranker app ([#4051](https://github.com/The-Vibe-Company/quivr/issues/4051)) ([9ff47d0](https://github.com/The-Vibe-Company/quivr/commit/9ff47d04fc64238efee74d1210fa69070df08601))
+* **enrichment:** add opt-in async Phase-2 lexical enrichment ([#4052](https://github.com/The-Vibe-Company/quivr/issues/4052)) ([9ddc9e9](https://github.com/The-Vibe-Company/quivr/commit/9ddc9e9408e582acf171cfb328c9a6ac076b243d))
+* **plugins:** add newsroom-retrieve, rename hosted-embed to text-embed with newsroom packing, and add guide ([#4043](https://github.com/The-Vibe-Company/quivr/issues/4043)) ([774957d](https://github.com/The-Vibe-Company/quivr/commit/774957d7cfb97282d21b2ff9778c02bb1582ee65))
+* **plugins:** add Plugin API 0.21.0 rich retrieval contract and deep candidate pools ([#4045](https://github.com/The-Vibe-Company/quivr/issues/4045)) ([70d201b](https://github.com/The-Vibe-Company/quivr/commit/70d201b55169d2e774210f519b7b6377d64c37b7))
+* **plugins:** upgrade newsroom.retrieve to Plugin API 0.21.0 ([#4053](https://github.com/The-Vibe-Company/quivr/issues/4053)) ([1a53be8](https://github.com/The-Vibe-Company/quivr/commit/1a53be84c34fe530c1715f6097b3fc3dfcb1e237))
+
+
+### Performance Improvements
+
+* **search:** parallelize multi-request rounds, coalesce hydration, and fix BM25F/rerank quick wins ([#4044](https://github.com/The-Vibe-Company/quivr/issues/4044)) ([217af70](https://github.com/The-Vibe-Company/quivr/commit/217af706f8bd2469b1d172392e691de8b655a32e))
+
+## [2.2.0](https://github.com/The-Vibe-Company/quivr/compare/v2.1.1...v2.2.0) (2026-11-27)
+
+
+### Features
+
+* **eval:** add TREC scoring and judgment diagnostics ([#4036](https://github.com/The-Vibe-Company/quivr/issues/4036)) ([0acaf49](https://github.com/The-Vibe-Company/quivr/commit/0acaf492c1fe1dcffd69f01b8498e3101d7bce06))
+* **eval:** support corpus reuse, corpus config, and multi-plugin retrieval evaluation ([#4040](https://github.com/The-Vibe-Company/quivr/issues/4040)) ([066e78d](https://github.com/The-Vibe-Company/quivr/commit/066e78df719f25b195ccd069c2d232e71c1e0659))
+* **plugins:** add generic HTTP cross-encoder reranking retrieval plugin ([#4037](https://github.com/The-Vibe-Company/quivr/issues/4037)) ([85a2f02](https://github.com/The-Vibe-Company/quivr/commit/85a2f028a62357377c5c8d47c0488787bc8209c9))
+* **plugins:** add retrieval plugin scaffold template ([#4038](https://github.com/The-Vibe-Company/quivr/issues/4038)) ([0371d46](https://github.com/The-Vibe-Company/quivr/commit/0371d46dbbbc99911ab78c7a672c2df55cb03635))
+
+## [2.1.1](https://github.com/The-Vibe-Company/quivr/compare/v2.1.0...v2.1.1) (2026-11-27)
+
+
+### Performance Improvements
+
+* **postgres:** shard large hydration batches across pool connections ([#4034](https://github.com/The-Vibe-Company/quivr/issues/4034)) ([e9cbe98](https://github.com/The-Vibe-Company/quivr/commit/e9cbe98f36052a77679524819eefbac1c884b690))
+* **retrieval:** coalesce legacy multi-part hydration and back off failed coverage refreshes ([#4032](https://github.com/The-Vibe-Company/quivr/issues/4032)) ([1e5d28c](https://github.com/The-Vibe-Company/quivr/commit/1e5d28c054e615a787aa7d84c294c0622ed71064))
+
+## [2.1.0](https://github.com/The-Vibe-Company/quivr/compare/v2.0.3...v2.1.0) (2026-11-26)
+
+
+### Features
+
+* **api:** separate /v0/admin/* onto a dedicated internal admin listener ([#4011](https://github.com/The-Vibe-Company/quivr/issues/4011)) ([805021c](https://github.com/The-Vibe-Company/quivr/commit/805021cebeead309f5507d2d4c1d9c270f15cb63))
+* **audit:** record access refusals and filter by actor ([#4006](https://github.com/The-Vibe-Company/quivr/issues/4006)) ([290ba33](https://github.com/The-Vibe-Company/quivr/commit/290ba3314df1740cb084f186bdf3db9ec7873c19))
+* **bench:** add reproducible cold/warm search and ingestion perf harness ([#4012](https://github.com/The-Vibe-Company/quivr/issues/4012)) ([4af59a4](https://github.com/The-Vibe-Company/quivr/commit/4af59a46b6fa9e25a00f0523f26ddf9aa5d6a914))
+* **config:** inject secrets outside runtime JSON ([#4007](https://github.com/The-Vibe-Company/quivr/issues/4007)) ([14518f3](https://github.com/The-Vibe-Company/quivr/commit/14518f3b41ba41ed99953c3d3adccd7c88ac28d0))
+* **deploy:** run Temporal on PostgreSQL across production IaC profiles ([#4009](https://github.com/The-Vibe-Company/quivr/issues/4009)) ([31b67b9](https://github.com/The-Vibe-Company/quivr/commit/31b67b9ead4a4c899b0e80eb6885ea8e58d7ba39))
+* **plugins:** add object-storage-prefix connector and cross-modal image ([307d8de](https://github.com/The-Vibe-Company/quivr/commit/307d8de192a776eb5ebce9a195591b94184eb79d))
+* **plugins:** add object-storage-prefix connector and cross-modal image enrichment ([#4015](https://github.com/The-Vibe-Company/quivr/issues/4015)) ([307d8de](https://github.com/The-Vibe-Company/quivr/commit/307d8de192a776eb5ebce9a195591b94184eb79d))
+* **plugins:** harden Go and Python SDK servers and emit manifest digest header ([#4008](https://github.com/The-Vibe-Company/quivr/issues/4008)) ([b2d543f](https://github.com/The-Vibe-Company/quivr/commit/b2d543ff3f7810a04b6cde8879c13d02e1ca6d54))
+* **postgres:** support DBA-managed PostgreSQL 17 ([#4004](https://github.com/The-Vibe-Company/quivr/issues/4004)) ([5cf39ee](https://github.com/The-Vibe-Company/quivr/commit/5cf39ee89011ec510ec1d945998104bffff56d71))
+* **retrieval:** add AIMD search admission limiter and graceful deep-to-default degradation ([#4021](https://github.com/The-Vibe-Company/quivr/issues/4021)) ([44f359d](https://github.com/The-Vibe-Company/quivr/commit/44f359d593aa70cbc447757182e6ffeaed1bd2d0))
+* **search:** expose Server-Timing, X-Correlation-ID and per-phase p50/p95 in Admin ([#4002](https://github.com/The-Vibe-Company/quivr/issues/4002)) ([3811f6f](https://github.com/The-Vibe-Company/quivr/commit/3811f6fc0e60af09470f0760003b8dc6a027183a))
+* **visibility:** enforce source grants and record ACL across read routes ([#4030](https://github.com/The-Vibe-Company/quivr/issues/4030)) ([f2b0583](https://github.com/The-Vibe-Company/quivr/commit/f2b0583e3c6188a78eedd2e172c211ec2d79bc6e))
+* **weaviate:** add gRPC transport and unified segment objects ([#4026](https://github.com/The-Vibe-Company/quivr/issues/4026)) ([e20bc37](https://github.com/The-Vibe-Company/quivr/commit/e20bc37cb88efba42abf4108e60f4dec7e13609e))
+* **weaviate:** add native projection tenants and cross-corpus RRF ([#4029](https://github.com/The-Vibe-Company/quivr/issues/4029)) ([cae9c78](https://github.com/The-Vibe-Company/quivr/commit/cae9c783b55b71abb39b0ad71ec7b29ead39e845))
+
+
+### Bug Fixes
+
+* **ci:** harden SDK, scripts, workflows and admin search-phases from audit ([#4028](https://github.com/The-Vibe-Company/quivr/issues/4028)) ([4b95ea1](https://github.com/The-Vibe-Company/quivr/commit/4b95ea1e2dd8a437bbfb2c84de22ec804265684a))
+* **deploy:** count multi-tenant Weaviate objects in lifecycle and reset ([#4031](https://github.com/The-Vibe-Company/quivr/issues/4031)) ([64e964f](https://github.com/The-Vibe-Company/quivr/commit/64e964f4040243a35e60ce1ff1aa77a8923fffe9))
+* **deploy:** reconcile Weaviate drift on Azure vector hosts ([#4005](https://github.com/The-Vibe-Company/quivr/issues/4005)) ([2119e71](https://github.com/The-Vibe-Company/quivr/commit/2119e7185b8404ecb7aa86ce04d358aad52cddad))
+* **engine:** harden AIMD admission, multimodal FK, Weaviate replay, security and plugin edge cases ([#4027](https://github.com/The-Vibe-Company/quivr/issues/4027)) ([13c6fcc](https://github.com/The-Vibe-Company/quivr/commit/13c6fcc207940b19e39de1ceab9655dd60a66ae7))
+* **retrieval:** score top-K item passages with information density and BM25 ([#4025](https://github.com/The-Vibe-Company/quivr/issues/4025)) ([cc8e28a](https://github.com/The-Vibe-Company/quivr/commit/cc8e28a9982ed428c101685482c97f30e3311c20))
+
+
+### Performance Improvements
+
+* **devx:** cache local Go plugin binaries and add fast dev profile ([#4010](https://github.com/The-Vibe-Company/quivr/issues/4010)) ([4a12148](https://github.com/The-Vibe-Company/quivr/commit/4a12148ad365bf71f927f975233c826a0785236a))
+* **hydration:** add bounded content-addressed text blob LRU cache and merge packed-source SQL ([#4019](https://github.com/The-Vibe-Company/quivr/issues/4019)) ([7aea34c](https://github.com/The-Vibe-Company/quivr/commit/7aea34c336352afdb4b1b425a14a045f18e2ca68))
+* **plugins:** cache discovery and raise HTTP idle connection pool ([#4003](https://github.com/The-Vibe-Company/quivr/issues/4003)) ([18efd22](https://github.com/The-Vibe-Company/quivr/commit/18efd22137aff57372f30f658e3c53804abd1b99))
+* **query-encoder:** replace PyTorch FP32 CPU encoder with quantized ONNX Runtime ([#4020](https://github.com/The-Vibe-Company/quivr/issues/4020)) ([e9eaf43](https://github.com/The-Vibe-Company/quivr/commit/e9eaf43c89f547d4afac241efade2328beef8888))
+* **retrieval:** coalesce and cache query encodings ([#4018](https://github.com/The-Vibe-Company/quivr/issues/4018)) ([2661a93](https://github.com/The-Vibe-Company/quivr/commit/2661a93eb630f7a5aff783e280e89661f3ec0be1))
+* **retrieval:** parallelize Weaviate item search ([#4017](https://github.com/The-Vibe-Company/quivr/issues/4017)) ([ec23304](https://github.com/The-Vibe-Company/quivr/commit/ec2330406dd801a2ddee131a84edf44ae41efb0f))
+* **storage:** pack normalized text per version ([#4022](https://github.com/The-Vibe-Company/quivr/issues/4022)) ([edb55db](https://github.com/The-Vibe-Company/quivr/commit/edb55dbd46e9e071657198c9660485bbb8228710))
+* **weaviate:** batch projection writes and reconciliation ([#4016](https://github.com/The-Vibe-Company/quivr/issues/4016)) ([db300fe](https://github.com/The-Vibe-Company/quivr/commit/db300fe1f747df54d7591d1e163a4e2d2f5b2a1b))
+
+## [2.0.3](https://github.com/The-Vibe-Company/quivr/compare/v2.0.2...v2.0.3) (2026-11-16)
+
+
+### Bug Fixes
+
+* **demo:** make idempotency keys without crypto.randomUUID over plain HTTP ([#3991](https://github.com/The-Vibe-Company/quivr/issues/3991)) ([890b968](https://github.com/The-Vibe-Company/quivr/commit/890b9689ca5a8b8a422be7017aa29522a259fe5f))
+* **demo:** pin alerts to the plugin version the core serves ([#3980](https://github.com/The-Vibe-Company/quivr/issues/3980)) ([25e4edf](https://github.com/The-Vibe-Company/quivr/commit/25e4edf083c0fcd115ee952a048444de646604fd))
+* **images:** build on Go 1.27.4 and patch zlib and brotli in Postgres and SeaweedFS ([#3992](https://github.com/The-Vibe-Company/quivr/issues/3992)) ([b29e919](https://github.com/The-Vibe-Company/quivr/commit/b29e91957dfa9f12720478f344f628ea922d0101))
+
+## [2.0.2](https://github.com/The-Vibe-Company/quivr/compare/v2.0.1...v2.0.2) (2026-10-30)
+
+
+### Bug Fixes
+
+* **deploy:** pin Weaviate 1.39.14 for filtered-search panics and RQ memory ([#3976](https://github.com/The-Vibe-Company/quivr/issues/3976)) ([90d7d88](https://github.com/The-Vibe-Company/quivr/commit/90d7d88e3f4287a0fa648834dbc1546ae2569cd4))
+
+## [2.0.1](https://github.com/The-Vibe-Company/quivr/compare/v2.0.0...v2.0.1) (2026-10-30)
+
+
+### Bug Fixes
+
+* **deploy:** pin Weaviate 1.39.13 for CVE-2026-111943 ([#3973](https://github.com/The-Vibe-Company/quivr/issues/3973)) ([191d35f](https://github.com/The-Vibe-Company/quivr/commit/191d35f195c087852b5387e0887def9b95435bb8))
+* **images:** rebase on Python 3.12.16 and patch brotli in TEI ([#3974](https://github.com/The-Vibe-Company/quivr/issues/3974)) ([84e5c4e](https://github.com/The-Vibe-Company/quivr/commit/84e5c4ec5a45077952326d6387bf434d6dd175f9))
+
+## [2.0.0](https://github.com/The-Vibe-Company/quivr/compare/v2.0.0-alpha.7...v2.0.0) (2026-10-29)
+
+
+### Features
+
+* **docs-site:** add PostHog analytics to the documentation site ([#3954](https://github.com/The-Vibe-Company/quivr/issues/3954)) ([1f72133](https://github.com/The-Vibe-Company/quivr/commit/1f72133e27e1cc0a7a05fb35a93df0f9e33136c4))
+
+
+### Bug Fixes
+
+* **autoscaling:** scale bulk workers at connector prefetch bound ([#3952](https://github.com/The-Vibe-Company/quivr/issues/3952)) ([8a58f13](https://github.com/The-Vibe-Company/quivr/commit/8a58f134b60c0ce647b59e95e46458560a52bcbb))
+* **queues:** preserve bounded snapshots during continuous imports ([#3951](https://github.com/The-Vibe-Company/quivr/issues/3951)) ([90e7c63](https://github.com/The-Vibe-Company/quivr/commit/90e7c6389610eee01f3786d58f16d3426707a4f1))
+* **release:** check out before downloading signed images in publish ([#3971](https://github.com/The-Vibe-Company/quivr/issues/3971)) ([313f51e](https://github.com/The-Vibe-Company/quivr/commit/313f51e361b737f7986522493e26f0f1fa411ef7))
+* **search:** restore buffers and bound hydration after restart ([#3953](https://github.com/The-Vibe-Company/quivr/issues/3953)) ([ec80407](https://github.com/The-Vibe-Company/quivr/commit/ec80407fe05828729efb00665d1e026a0a5b1cb2))
+* **security:** build with Go 1.27.3 and patch vulnerable dependencies ([#3967](https://github.com/The-Vibe-Company/quivr/issues/3967)) ([426bc62](https://github.com/The-Vibe-Company/quivr/commit/426bc62b4ef368fa858ca6a435133610be3fe954))
+
+
+### Miscellaneous Chores
+
+* **release:** prepare Quivr 2.0.0 ([#3968](https://github.com/The-Vibe-Company/quivr/issues/3968)) ([5bb5690](https://github.com/The-Vibe-Company/quivr/commit/5bb56905eeaae51e95ad6e5b7822b80220004f2b))
+
+## [2.0.0-alpha.7](https://github.com/The-Vibe-Company/quivr/compare/v2.0.0-alpha.6...v2.0.0-alpha.7) (2026-10-13)
+
+
+### ⚠ BREAKING CHANGES
+
+* **storage:** In-place upgrades from `2.0.0-alpha.6` and earlier are unsupported. Reset the installation, or export data using the old installation and re-import into a fresh one. The existing Commitizen  footer records this for release-please; CHANGELOG.md is untouched.
+* **queues:** In-place upgrades from 2.0.0-alpha.6 and older are unsupported. Reset the installation, or export the data and re-import it. Rebuild operations no longer report `indexed` or `vectors_reused`.
+* **routing:** Plugin activation, plan rollback and vector space promotion return `202 Accepted` with an Operation and `Location`, replacing the immediate `200` plan or promotion response. Follow the Operation with the same `plugins:admin` key. Successful results appear in `admin`; background discovery and coverage errors appear in `errors` ([#3910](https://github.com/The-Vibe-Company/quivr/issues/3910)).
+
+### Features
+
+* **admin:** say when no alert applies to a document ([#3872](https://github.com/The-Vibe-Company/quivr/issues/3872)) ([c67f4ac](https://github.com/The-Vibe-Company/quivr/commit/c67f4ac89b0705a576e3e406cf0818cb42a3378c))
+* **autoscaler:** select the replica backend from configuration ([#3877](https://github.com/The-Vibe-Company/quivr/issues/3877)) ([e21e84d](https://github.com/The-Vibe-Company/quivr/commit/e21e84d66fa5bbd360123e8426abb7084a6f3b08))
+* **changes:** publish independent record writes in parallel ([#3946](https://github.com/The-Vibe-Company/quivr/issues/3946)) ([8c9ec6d](https://github.com/The-Vibe-Company/quivr/commit/8c9ec6daa784c52cfcfe97c433ca675c370e0667))
+* **content:** add running corpus document totals ([#3927](https://github.com/The-Vibe-Company/quivr/issues/3927)) ([3a4e626](https://github.com/The-Vibe-Company/quivr/commit/3a4e626d61b39ae31f4df2b9b998e533af96a93b))
+* **deploy:** add dedicated Azure vector host ([67a6c0e](https://github.com/The-Vibe-Company/quivr/commit/67a6c0e9f345645bddfaaefbf3445b768b7b18b8))
+* **deploy:** reset installations and apply source declarations ([#3911](https://github.com/The-Vibe-Company/quivr/issues/3911)) ([c11a893](https://github.com/The-Vibe-Company/quivr/commit/c11a8930a458a40b1b4a1a02e608727cb0a9c006))
+* **deploy:** run a complete CPU stack with Compose ([ea68536](https://github.com/The-Vibe-Company/quivr/commit/ea6853658a1d5d4f09cd20ff42c8d2a92c1e08a9))
+* **deploy:** ship declarative infrastructure profiles and drift checks ([#3909](https://github.com/The-Vibe-Company/quivr/issues/3909)) ([a863db8](https://github.com/The-Vibe-Company/quivr/commit/a863db86fbee089e21c79de7838b3b2d7be7761a))
+* **explorer:** show each filter as soon as its fast count arrives ([#3904](https://github.com/The-Vibe-Company/quivr/issues/3904)) ([9bfb469](https://github.com/The-Vibe-Company/quivr/commit/9bfb4690185ba06b79623f0026a3ffbcfa511fbd))
+* **facets:** answer fast facet counts from snapshots or samples ([#3902](https://github.com/The-Vibe-Company/quivr/issues/3902)) ([8d34e53](https://github.com/The-Vibe-Company/quivr/commit/8d34e53fe40e603ec0f4ce05f9484b814dd88d72))
+* **hosted-embed:** configure model prompts explicitly ([#3879](https://github.com/The-Vibe-Company/quivr/issues/3879)) ([135b78a](https://github.com/The-Vibe-Company/quivr/commit/135b78ace7567534b035795b4a4490a32b5d25cb))
+* **hosted-embed:** prepare pinned tokenizers for any model ([#3893](https://github.com/The-Vibe-Company/quivr/issues/3893)) ([feeb89a](https://github.com/The-Vibe-Company/quivr/commit/feeb89a388e1abe78296bf85ae506a3b0490ed92))
+* **metrics:** expose HTTP load and pool pressure ([#3870](https://github.com/The-Vibe-Company/quivr/issues/3870)) ([77686a5](https://github.com/The-Vibe-Company/quivr/commit/77686a57ebfe9e78a82cfd40f937ddeb2a618453))
+* **monitoring:** allow subscriptions without webhook delivery ([#3884](https://github.com/The-Vibe-Company/quivr/issues/3884)) ([f8452a6](https://github.com/The-Vibe-Company/quivr/commit/f8452a6fa4bdcba5ab87f74ff1b2f075211a4c59))
+* **postgres:** ship import tuning and configurable pools ([#3881](https://github.com/The-Vibe-Company/quivr/issues/3881)) ([4fbe125](https://github.com/The-Vibe-Company/quivr/commit/4fbe125e6eb7d09cb4070dc2036ec249a751a1e4))
+* **queues:** maintain backlog totals with bounded reconciliation ([8e7c966](https://github.com/The-Vibe-Company/quivr/commit/8e7c9665ca9db1bc1d348a9af8e0dabdf4a48b1e))
+* **routing:** run plugin switches as background operations ([#3910](https://github.com/The-Vibe-Company/quivr/issues/3910)) ([d89ef17](https://github.com/The-Vibe-Company/quivr/commit/d89ef1705e5c88265af81738fb1b99906d063ba0))
+* **search:** choose keyword analyzers by name ([#3875](https://github.com/The-Vibe-Company/quivr/issues/3875)) ([ae97158](https://github.com/The-Vibe-Company/quivr/commit/ae97158fe1d1e5db73802166672fac47c55edb0d))
+* **search:** compress every vector index and choose it per space ([#3859](https://github.com/The-Vibe-Company/quivr/issues/3859)) ([eabce1e](https://github.com/The-Vibe-Company/quivr/commit/eabce1edf15c025d8a878418c96346198bf4ef61))
+* **weaviate:** support authenticated vector indexes ([dd022b2](https://github.com/The-Vibe-Company/quivr/commit/dd022b2ec7718ed9097f8256c9f60836a2af4dfb))
+
+
+### Bug Fixes
+
+* **routing:** prepare deployment routing changes in checkpointed batches while imports continue. Publish the final switch through one routing pointer. Rollback accepts missing coverage and retains outgoing searchable projections while recovery completes. Backfill scope counting runs outside the routing lock ([#3910](https://github.com/The-Vibe-Company/quivr/issues/3910)).
+* **admin:** tag only versions a newer one replaced ([#3891](https://github.com/The-Vibe-Company/quivr/issues/3891)) ([0a9c0a0](https://github.com/The-Vibe-Company/quivr/commit/0a9c0a03b22a503f136f91fdf0be85088034fb17))
+* **autoscaler:** read the Railway target from its own variable ([#3885](https://github.com/The-Vibe-Company/quivr/issues/3885)) ([828ad2b](https://github.com/The-Vibe-Company/quivr/commit/828ad2b69925d38e8ade29572c3585f0948ce4b6))
+* **ci:** isolate metadata events from required checks ([#3932](https://github.com/The-Vibe-Company/quivr/issues/3932)) ([73703e1](https://github.com/The-Vibe-Company/quivr/commit/73703e113d51528254ca9b19c7ebad7f2b81c346))
+* **ci:** recover existing image signatures and rerun scan caches ([#3944](https://github.com/The-Vibe-Company/quivr/issues/3944)) ([53a3a52](https://github.com/The-Vibe-Company/quivr/commit/53a3a528620cc88a2deceaa72fdb3b7c8630a533))
+* **connectors:** drain archive backlogs with ingestion backpressure ([#3899](https://github.com/The-Vibe-Company/quivr/issues/3899)) ([cbc5d3b](https://github.com/The-Vibe-Company/quivr/commit/cbc5d3bc61653a78ce2d89cda83ba7e0f036dcff))
+* **connectors:** resume an archive import interrupted mid-verification ([#3871](https://github.com/The-Vibe-Company/quivr/issues/3871)) ([2ef53e1](https://github.com/The-Vibe-Company/quivr/commit/2ef53e1b3e370e94b64d22b5e7cbd0500a5515ce))
+* **content:** keep catalog and preview pages on ordered indexes ([#3907](https://github.com/The-Vibe-Company/quivr/issues/3907)) ([fe11102](https://github.com/The-Vibe-Company/quivr/commit/fe1110268dc1528701b9c54f7478a7d66ed775d3))
+* **demo:** control polling in the dashboard retry test ([4e1806a](https://github.com/The-Vibe-Company/quivr/commit/4e1806a7db1582bb9b3700549cc010f342acbcc0))
+* **demo:** keep the demo working after its databases are reset ([#3876](https://github.com/The-Vibe-Company/quivr/issues/3876)) ([834f8a1](https://github.com/The-Vibe-Company/quivr/commit/834f8a16caedfc4640a8bab0a6679bc8ce56f3f4))
+* **deploy:** fall back to other GPU types for hosted embeddings ([5cdfcf7](https://github.com/The-Vibe-Company/quivr/commit/5cdfcf709da533c1a7cfe551dd6cc74e94e9a76b))
+* **deploy:** finish Railway resets when stop is ineffective ([#3915](https://github.com/The-Vibe-Company/quivr/issues/3915)) ([dbf673a](https://github.com/The-Vibe-Company/quivr/commit/dbf673a8fc80ef9e8c7ae9f964e4647a19abfa4b))
+* **deploy:** handle Azure disk responses and report safe failure context ([0336ffa](https://github.com/The-Vibe-Company/quivr/commit/0336ffa018d394ffe2b23f50c40ce347ed30e8c9))
+* **deploy:** handle Railway volume attachment redeploys ([#3917](https://github.com/The-Vibe-Company/quivr/issues/3917)) ([3bb0abc](https://github.com/The-Vibe-Company/quivr/commit/3bb0abcb254875c86b7b2c7ab9e7b5ea03807f00))
+* **deploy:** integrate authenticated reset clients ([82bf663](https://github.com/The-Vibe-Company/quivr/commit/82bf663bc921639fac3b62cb5e85ac2815448220))
+* **deploy:** patch runtime images and publish loopback ports ([b8990f5](https://github.com/The-Vibe-Company/quivr/commit/b8990f5006ac11f252d604f6597a6a8a5dcd35c6))
+* **deploy:** preserve Railway reset volume mount paths ([#3916](https://github.com/The-Vibe-Company/quivr/issues/3916)) ([5277d78](https://github.com/The-Vibe-Company/quivr/commit/5277d785dff9d121f94b762787fe9f69e10efe19))
+* **deploy:** preserve selected roles and index node identity ([a57aa34](https://github.com/The-Vibe-Company/quivr/commit/a57aa34784eed8102eefa6b36b3d4381c5f96701))
+* **eval:** preserve the first parallel provider failure ([#3858](https://github.com/The-Vibe-Company/quivr/issues/3858)) ([848ef4b](https://github.com/The-Vibe-Company/quivr/commit/848ef4b2ce9a80f3a639d8b8bae1dafaebd253ca))
+* **hosted-embed:** keep tokenizer helpers alive after cancellation ([#3896](https://github.com/The-Vibe-Company/quivr/issues/3896)) ([1974e23](https://github.com/The-Vibe-Company/quivr/commit/1974e2331fb954ae274858e7b1f49fe5ac91867f))
+* **ingestion:** restore packing across paragraph parts ([#3846](https://github.com/The-Vibe-Company/quivr/issues/3846)) ([db5a5ec](https://github.com/The-Vibe-Company/quivr/commit/db5a5ecfc6ee6ff4c1a8bc091396017e02b9b5f2))
+* **ingestion:** retire pages after durable vector storage ([#3850](https://github.com/The-Vibe-Company/quivr/issues/3850)) ([8fc6e62](https://github.com/The-Vibe-Company/quivr/commit/8fc6e621495ea6830f179fd1439a3b10ebfea38f))
+* **local:** stop the readiness wait when its process exits ([#3857](https://github.com/The-Vibe-Company/quivr/issues/3857)) ([768add8](https://github.com/The-Vibe-Company/quivr/commit/768add8c753e37e97f57671755af2e0ed41224f8))
+* **migrate:** start the API when the schema is current and a lock is held ([#3868](https://github.com/The-Vibe-Company/quivr/issues/3868)) ([17b99d2](https://github.com/The-Vibe-Company/quivr/commit/17b99d25a2c1268ac86e7a3bdb1c9d3b6219a11e))
+* **plugins:** calibrate vector alerts and bound rerank batches ([#3883](https://github.com/The-Vibe-Company/quivr/issues/3883)) ([c619c27](https://github.com/The-Vibe-Company/quivr/commit/c619c275a5b8f88ca9e71e3fc91a710c2c4d8628))
+* **plugins:** keep pinned work serving through execution updates ([#3900](https://github.com/The-Vibe-Company/quivr/issues/3900)) ([240bcdf](https://github.com/The-Vibe-Company/quivr/commit/240bcdf35003d79eb4c28ecd09419ed83956dfa3))
+* **plugins:** reserve the plugin port until the plugin binds it ([#3860](https://github.com/The-Vibe-Company/quivr/issues/3860)) ([2ecd427](https://github.com/The-Vibe-Company/quivr/commit/2ecd427d7f7de04761ad3b975c7388438db40b8e))
+* **plugins:** retry pinned imports through upgrade outages ([#3864](https://github.com/The-Vibe-Company/quivr/issues/3864)) ([2137342](https://github.com/The-Vibe-Company/quivr/commit/2137342dc6dedfbd7bd91d720838222f41c916f9))
+* **postgres:** bound compact coverage lookups ([#3851](https://github.com/The-Vibe-Company/quivr/issues/3851)) ([3bfe62a](https://github.com/The-Vibe-Company/quivr/commit/3bfe62a9a8cf36d330acfda201f7605ff07416a3))
+* **postgres:** bound metadata page predicate work ([16d0909](https://github.com/The-Vibe-Company/quivr/commit/16d09099048a4377859415e7ccd8d41f8d7216e5))
+* **postgres:** keep coverage and catalog reads indexed ([#3905](https://github.com/The-Vibe-Company/quivr/issues/3905)) ([53e7e51](https://github.com/The-Vibe-Company/quivr/commit/53e7e5147f9f510a980561ccf4cc19a655fc2adb))
+* **postgres:** reduce contention on hot small tables ([#3874](https://github.com/The-Vibe-Company/quivr/issues/3874)) ([980ffec](https://github.com/The-Vibe-Company/quivr/commit/980ffec9e3cc79cc44c389ae0cfc7f8f74782ef9))
+* **processing:** preserve baseline retry causes and share overload cooldown ([#3890](https://github.com/The-Vibe-Company/quivr/issues/3890)) ([52bde62](https://github.com/The-Vibe-Company/quivr/commit/52bde62a181ee6e33629d326445d15b8475e8a44))
+* **processing:** settle enrichment for unowned routed spaces ([#3855](https://github.com/The-Vibe-Company/quivr/issues/3855)) ([c46b585](https://github.com/The-Vibe-Company/quivr/commit/c46b5853bc8eae63600866007d93bdb4a2a9d095))
+* **purge:** reclaim abandoned coverage and orphan pages ([#3901](https://github.com/The-Vibe-Company/quivr/issues/3901)) ([7516d1c](https://github.com/The-Vibe-Company/quivr/commit/7516d1cb6c6c099204fbd98ee6b80275e32b62ea))
+* **railway:** drop the core image VOLUME Railway rejects ([8f9f8af](https://github.com/The-Vibe-Company/quivr/commit/8f9f8af183f4f44efd7a7bfb8a5eca52363caaa3))
+* **railway:** expose connector minimum polling interval ([#3918](https://github.com/The-Vibe-Company/quivr/issues/3918)) ([2c5241e](https://github.com/The-Vibe-Company/quivr/commit/2c5241e7deeeeec2df129b9d44e106b85a7f8b48))
+* **railway:** validate provider caps before applying settings ([#3923](https://github.com/The-Vibe-Company/quivr/issues/3923)) ([e6f4d6d](https://github.com/The-Vibe-Company/quivr/commit/e6f4d6dcca8e9170d6ea5f53135ac4927d0e3adb))
+* **railway:** wait for API migrations during worker rollout ([#3938](https://github.com/The-Vibe-Company/quivr/issues/3938)) ([cbef25a](https://github.com/The-Vibe-Company/quivr/commit/cbef25a77a74c14dbb4f7d06a6eaf347397bb3a6))
+* **rebuild:** keep sibling Versions when one loses its lease ([#3852](https://github.com/The-Vibe-Company/quivr/issues/3852)) ([f338b78](https://github.com/The-Vibe-Company/quivr/commit/f338b7882ead614c0b62a530cda1df1cefcf3886))
+* **retrieval:** adapt generation purge windows to slow indexes ([#3914](https://github.com/The-Vibe-Company/quivr/issues/3914)) ([b72d340](https://github.com/The-Vibe-Company/quivr/commit/b72d3400e1c0ab2fedce11072128a14e969257eb))
+* **retrieval:** bound vector-space probes to the searched corpus ([#3906](https://github.com/The-Vibe-Company/quivr/issues/3906)) ([3085b34](https://github.com/The-Vibe-Company/quivr/commit/3085b341c4078403de86afc44cd9798484f0b136))
+* **retrieval:** keep hybrid search available during vector rebuilds ([#3898](https://github.com/The-Vibe-Company/quivr/issues/3898)) ([f06f8e2](https://github.com/The-Vibe-Company/quivr/commit/f06f8e2637839ed32fbdfaa49da0c7883dcd72cc))
+* **retrieval:** preserve rebuild fences with queue maintenance ([92032b7](https://github.com/The-Vibe-Company/quivr/commit/92032b7e0b46edd7c54396f58b1bd7a3a2c72f58))
+* **retrieval:** resume abandoned generation purges in bounded windows ([#3908](https://github.com/The-Vibe-Company/quivr/issues/3908)) ([5368f18](https://github.com/The-Vibe-Company/quivr/commit/5368f1887b208b264b5f894988da7fa64593c52a))
+* **retrieval:** resume bounded rebuild activation ([21dc26f](https://github.com/The-Vibe-Company/quivr/commit/21dc26fbec67be9207e79373abe7bf4ac6f0673c))
+* **search:** bound hydration work during imports ([c2124c8](https://github.com/The-Vibe-Company/quivr/commit/c2124c89c9dff129ba1335da0d306596b94ab5c3))
+* **search:** bound lexical passage retrieval under write load ([#3889](https://github.com/The-Vibe-Company/quivr/issues/3889)) ([653d99a](https://github.com/The-Vibe-Company/quivr/commit/653d99ab74775f2e13c93b6e1bfce0c4944a6525))
+* **search:** distinguish query model outages ([#3867](https://github.com/The-Vibe-Company/quivr/issues/3867)) ([eb7efcf](https://github.com/The-Vibe-Company/quivr/commit/eb7efcfada823824082e46f7dcaa5b9925776269))
+* **search:** reduce cold index disk reads ([#3921](https://github.com/The-Vibe-Company/quivr/issues/3921)) ([9434251](https://github.com/The-Vibe-Company/quivr/commit/94342513e42b6d6c91532bed64962b662ff0d9f5))
+* **storage:** index vector retirement and clarify progress ([#3849](https://github.com/The-Vibe-Company/quivr/issues/3849)) ([8fc7f40](https://github.com/The-Vibe-Company/quivr/commit/8fc7f40e5a60275774f3c97cb349a8c347506f71))
+* **workqueue:** keep tracking failures from failing work ([#3882](https://github.com/The-Vibe-Company/quivr/issues/3882)) ([f4660e6](https://github.com/The-Vibe-Company/quivr/commit/f4660e67834704b86a96620a36f328655f2e092e))
+
+
+### Performance Improvements
+
+* **changes:** read corpus events through an index ([#3925](https://github.com/The-Vibe-Company/quivr/issues/3925)) ([47cf8ca](https://github.com/The-Vibe-Company/quivr/commit/47cf8ca66a9bc1f77187181e4f6de91c1df0b9aa))
+* **connectors:** fill archive pages with ordered revisions ([#3920](https://github.com/The-Vibe-Company/quivr/issues/3920)) ([4fff5ab](https://github.com/The-Vibe-Company/quivr/commit/4fff5ab70465e91f89bbcdb95e75612e5606765c))
+* **content:** index metadata-filtered document pages ([#3926](https://github.com/The-Vibe-Company/quivr/issues/3926)) ([25bb9ee](https://github.com/The-Vibe-Company/quivr/commit/25bb9eed5a1cff7571c9bc902b30426510634644))
+* **eval:** check out each revision once per search confirmation ([#3869](https://github.com/The-Vibe-Company/quivr/issues/3869)) ([33ea597](https://github.com/The-Vibe-Company/quivr/commit/33ea5978153cc8861c1c771f43ddee1ab63edf59))
+* **hosted-embed:** pool local tokenizer processes ([#3894](https://github.com/The-Vibe-Company/quivr/issues/3894)) ([2785e9f](https://github.com/The-Vibe-Company/quivr/commit/2785e9fd00eed6cdf3d7e9a449ebf3035f06ae8b))
+* **ingestion:** batch archive acceptance database work ([#3919](https://github.com/The-Vibe-Company/quivr/issues/3919)) ([06274ab](https://github.com/The-Vibe-Company/quivr/commit/06274abc51c654107c2450b1262bd9fa3a1ea2b3))
+* **ingestion:** batch synchronous bulk journal commits ([#3853](https://github.com/The-Vibe-Company/quivr/issues/3853)) ([2055845](https://github.com/The-Vibe-Company/quivr/commit/20558453c593c2a6162f663e37e15f089a53cefd))
+* **ingestion:** group live bursts and drop journal observation round trips ([#3873](https://github.com/The-Vibe-Company/quivr/issues/3873)) ([3350adb](https://github.com/The-Vibe-Company/quivr/commit/3350adb009cd8e4cd7b5111885f596707d95ffc5))
+* **ingestion:** pipeline grouped journal commits ([#3888](https://github.com/The-Vibe-Company/quivr/issues/3888)) ([bee6790](https://github.com/The-Vibe-Company/quivr/commit/bee6790b19e0ab5364fb440b09ceb45c4f698366))
+* **monitoring:** share match commits across record versions ([#3895](https://github.com/The-Vibe-Company/quivr/issues/3895)) ([c598acd](https://github.com/The-Vibe-Company/quivr/commit/c598acdbe77043407b53281246e10068491272de))
+* **postgres:** bound cleanup and compact old history ([#3929](https://github.com/The-Vibe-Company/quivr/issues/3929)) ([9165eb3](https://github.com/The-Vibe-Company/quivr/commit/9165eb31fbc5f6af25b1ef2d6032c394f804af1f))
+* **rebuild:** refill document slots across candidate pages ([#3865](https://github.com/The-Vibe-Company/quivr/issues/3865)) ([af24e5e](https://github.com/The-Vibe-Company/quivr/commit/af24e5e7727b7abef6ebcdc2cfe9ed7041c15257))
+* **uploads:** verify stored checksums without read-back ([97bf2c0](https://github.com/The-Vibe-Company/quivr/commit/97bf2c0360d0c4a4c97118234d1cff1ca5cdcf21))
+
+
+### Code Refactoring
+
+* **queues:** remove old queue and workflow upgrade paths ([#3886](https://github.com/The-Vibe-Company/quivr/issues/3886)) ([160d2ce](https://github.com/The-Vibe-Company/quivr/commit/160d2ceb4761a69cb0ab49d70d50f3660db14b14))
+* **storage:** store embeddings in packed files only ([#3887](https://github.com/The-Vibe-Company/quivr/issues/3887)) ([d6fe910](https://github.com/The-Vibe-Company/quivr/commit/d6fe91053af2f4af5610d34b46d6048299b7a61d))
+
+## [2.0.0-alpha.6](https://github.com/The-Vibe-Company/quivr/compare/v2.0.0-alpha.5...v2.0.0-alpha.6) (2026-10-08)
+
+
+### Features
+
+* **autoscaling:** scale bulk workers from queue backlog ([#3818](https://github.com/The-Vibe-Company/quivr/issues/3818)) ([b7267a7](https://github.com/The-Vibe-Company/quivr/commit/b7267a7f52d9c0c275372ddf87db299fd87a0dda))
+* **connectors:** pause and resume continuing imports ([#3844](https://github.com/The-Vibe-Company/quivr/issues/3844)) ([fa06fe4](https://github.com/The-Vibe-Company/quivr/commit/fa06fe4cf274a798147929733b6c5da26c0133b6))
+* **content:** count metadata values for facets ([#3789](https://github.com/The-Vibe-Company/quivr/issues/3789)) ([63d76a9](https://github.com/The-Vibe-Company/quivr/commit/63d76a953fb3e42beb6fb771e86eec0f0d0fa009))
+* **corpora:** add archive, restore and rename ([#3817](https://github.com/The-Vibe-Company/quivr/issues/3817)) ([939e273](https://github.com/The-Vibe-Company/quivr/commit/939e273e61a2bcd28fc809886b18d4c57542d5d8))
+* **deploy:** let the Railway demo drop core.ingest when hosted embeddings serve ([#3834](https://github.com/The-Vibe-Company/quivr/issues/3834)) ([782d9d2](https://github.com/The-Vibe-Company/quivr/commit/782d9d270753fd34da0267cde61b80cb2a8aef33))
+* **deploy:** serve EmbeddingGemma 2 on Modal ([#3811](https://github.com/The-Vibe-Company/quivr/issues/3811)) ([1bbc9a1](https://github.com/The-Vibe-Company/quivr/commit/1bbc9a18adf70e711dc3fe42d060c7cefe0ae72d))
+* **deploy:** set rebuild concurrency from a Railway variable ([#3823](https://github.com/The-Vibe-Company/quivr/issues/3823)) ([7ad49b5](https://github.com/The-Vibe-Company/quivr/commit/7ad49b5e3cbdc034e79bb2353233ea472f22d54f))
+* **embeddings:** encode queries beside the API on CPU ([#3830](https://github.com/The-Vibe-Company/quivr/issues/3830)) ([8a9d155](https://github.com/The-Vibe-Company/quivr/commit/8a9d1557db1271c30108d4d277ef68cfdf72fb90))
+* **eval:** add text-only EmbeddingGemma 2 bake-off ([#3802](https://github.com/The-Vibe-Company/quivr/issues/3802)) ([9a06b2b](https://github.com/The-Vibe-Company/quivr/commit/9a06b2bd9d9869662abd009d2ffe68ee6bc41e33))
+* **ingestion:** pack paragraphs into hosted embedding passages ([#3827](https://github.com/The-Vibe-Company/quivr/issues/3827)) ([1ff2e28](https://github.com/The-Vibe-Company/quivr/commit/1ff2e28673013c0e9249e74b6552bf202385046d))
+* **ingestion:** preserve recipes when tuning provider execution ([#3845](https://github.com/The-Vibe-Company/quivr/issues/3845)) ([92de9e8](https://github.com/The-Vibe-Company/quivr/commit/92de9e81d16cf30b44456a5a98059f2ebd593fd3))
+* **quarantine:** restart reprocessing from normalization ([#3796](https://github.com/The-Vibe-Company/quivr/issues/3796)) ([f51bfe3](https://github.com/The-Vibe-Company/quivr/commit/f51bfe3147a96424ee245b15cf678eca286ae596))
+* **quivr-search:** find sharper source logos, SVG included ([#3785](https://github.com/The-Vibe-Company/quivr/issues/3785)) ([c990d71](https://github.com/The-Vibe-Company/quivr/commit/c990d7130e9325b44444b6b7814a3d8e1d59a998))
+* **quivr-search:** open the Explorer from its address only ([#3820](https://github.com/The-Vibe-Company/quivr/issues/3820)) ([7eca7a0](https://github.com/The-Vibe-Company/quivr/commit/7eca7a0f1927e2150eb36fd5ed0d57be8d773a20))
+* **quivr-search:** rebuild the Explorer to match the approved layout ([#3804](https://github.com/The-Vibe-Company/quivr/issues/3804)) ([52b939a](https://github.com/The-Vibe-Company/quivr/commit/52b939aa11a93288bb96e8390beddcf17d899ba5))
+* **quivr-search:** redesign the Explorer around a timeline and a preview panel ([#3797](https://github.com/The-Vibe-Company/quivr/issues/3797)) ([d753c3c](https://github.com/The-Vibe-Company/quivr/commit/d753c3c884be77efb75fb2f2cbcb9a31fdd708d9))
+* **quivr-search:** show counts next to each filter value in the Explorer ([#3793](https://github.com/The-Vibe-Company/quivr/issues/3793)) ([0a0ca1d](https://github.com/The-Vibe-Company/quivr/commit/0a0ca1d1b66ffb7d03cd5c38a59a91dda05a2bf5))
+* **retrieval:** rank configurable keywords once per item ([#3829](https://github.com/The-Vibe-Company/quivr/issues/3829)) ([08a63e0](https://github.com/The-Vibe-Company/quivr/commit/08a63e0a3962f13f50134cfc1e33ab846509c095))
+* **storage:** compact durable import data ([#3840](https://github.com/The-Vibe-Company/quivr/issues/3840)) ([951edd2](https://github.com/The-Vibe-Company/quivr/commit/951edd274938e34ece4408f8d575d6efe4ddb29f))
+* **workers:** isolate live and bulk queues ([#3814](https://github.com/The-Vibe-Company/quivr/issues/3814)) ([5a288ea](https://github.com/The-Vibe-Company/quivr/commit/5a288eaf05f601b8f2d8e8a8f7b65e5cbfe2654f))
+
+
+### Bug Fixes
+
+* **acceptance:** await collected record retrieval readiness ([#3816](https://github.com/The-Vibe-Company/quivr/issues/3816)) ([254e437](https://github.com/The-Vibe-Company/quivr/commit/254e437941433d314c67a9483e07e85f63c7d295))
+* **autoscaling:** deploy Railway regional replica changes ([#3826](https://github.com/The-Vibe-Company/quivr/issues/3826)) ([9e4180e](https://github.com/The-Vibe-Company/quivr/commit/9e4180e32db49e5859b891740c47dcea68af22c3))
+* **deploy:** never cap passages per item on the Railway demo ([#3833](https://github.com/The-Vibe-Company/quivr/issues/3833)) ([456f8a1](https://github.com/The-Vibe-Company/quivr/commit/456f8a1384063b3aa08faa7c565de1c473c6626d))
+* **deploy:** read the pinned EmbeddingGemma model card by revision on Modal ([#3812](https://github.com/The-Vibe-Company/quivr/issues/3812)) ([c2330d9](https://github.com/The-Vibe-Company/quivr/commit/c2330d9025222f01d6a308a5754f08493550ca13))
+* **eval:** bound campaign compute and retain trial evidence ([#3794](https://github.com/The-Vibe-Company/quivr/issues/3794)) ([d75e4fd](https://github.com/The-Vibe-Company/quivr/commit/d75e4fd6a21cd772968ddad1c54486985ec833af))
+* **eval:** load EmbeddingGemma 2's model card and processor on Modal ([#3807](https://github.com/The-Vibe-Company/quivr/issues/3807)) ([a990de4](https://github.com/The-Vibe-Company/quivr/commit/a990de409d7a13802f383b9b3a9f6ff8a7de3455))
+* **ingestion:** distinguish model settings in derivation identity ([#3813](https://github.com/The-Vibe-Company/quivr/issues/3813)) ([150842e](https://github.com/The-Vibe-Company/quivr/commit/150842ef10571825e0bae27e89e8908f7f565a98))
+* **ingestion:** embed complete items and isolate rebuild failures ([#3837](https://github.com/The-Vibe-Company/quivr/issues/3837)) ([d717be3](https://github.com/The-Vibe-Company/quivr/commit/d717be3af155f9da4400fa82c4017b9794412648))
+* **modal:** accept packed embedding passages ([#3832](https://github.com/The-Vibe-Company/quivr/issues/3832)) ([116f618](https://github.com/The-Vibe-Company/quivr/commit/116f618517be879b145034367a6500f66f655cf0))
+* **newsml-g2:** import messages within extension limits ([#3792](https://github.com/The-Vibe-Company/quivr/issues/3792)) ([6b37e84](https://github.com/The-Vibe-Company/quivr/commit/6b37e84532e3fba8ed257813364ab092845f51bb))
+* **postgres:** index segments by segmentation during upgrades ([#3825](https://github.com/The-Vibe-Company/quivr/issues/3825)) ([9e84e3f](https://github.com/The-Vibe-Company/quivr/commit/9e84e3f9665fe8fea29d04611905b67a53f564db))
+* **postgres:** keep index builds off the startup path ([#3836](https://github.com/The-Vibe-Company/quivr/issues/3836)) ([564e53b](https://github.com/The-Vibe-Company/quivr/commit/564e53bc2103f1fc187821c86862ccf9beaca84e))
+* **processing:** adopt a vector another derivation stored first ([#3824](https://github.com/The-Vibe-Company/quivr/issues/3824)) ([e2805fa](https://github.com/The-Vibe-Company/quivr/commit/e2805faf8953d85990d9a8035af4b4af50c91743))
+* **processing:** keep imports searchable during recipe changes ([#3839](https://github.com/The-Vibe-Company/quivr/issues/3839)) ([18c678a](https://github.com/The-Vibe-Company/quivr/commit/18c678a21bcabff36eb97b2677514b02f170dc90))
+* **quivr-search:** keep a chart tooltip on its bar when the page moves ([#3790](https://github.com/The-Vibe-Company/quivr/issues/3790)) ([994a317](https://github.com/The-Vibe-Company/quivr/commit/994a31778c33c1a3f981192d6fb5da19e8a936dc))
+* **quivr-search:** keep the feed's controls in place while searching or filtering ([#3822](https://github.com/The-Vibe-Company/quivr/issues/3822)) ([f31dd5e](https://github.com/The-Vibe-Company/quivr/commit/f31dd5e013cfd70d27c3f96f65b8cfbdee5d0677))
+* **railway:** let the demo operator key archive and rename corpora ([#3821](https://github.com/The-Vibe-Company/quivr/issues/3821)) ([650905e](https://github.com/The-Vibe-Company/quivr/commit/650905e947bf15c80bb2556aa0899864f777bf0c))
+* **railway:** make hosted embeddings the ingestion default ([#3798](https://github.com/The-Vibe-Company/quivr/issues/3798)) ([e312794](https://github.com/The-Vibe-Company/quivr/commit/e312794eb2429f3f1691e852e56fc04fd1f74254))
+* **rebuild:** keep candidate lookup steady and batch writes ([#3831](https://github.com/The-Vibe-Company/quivr/issues/3831)) ([a8ec70e](https://github.com/The-Vibe-Company/quivr/commit/a8ec70e24f098c050ea90b5256364401e4ca43ee))
+* **retrieval:** serve coverage snapshots without blocking search ([#3819](https://github.com/The-Vibe-Company/quivr/issues/3819)) ([1cbd569](https://github.com/The-Vibe-Company/quivr/commit/1cbd5693ddea9b4b4065cf8f2b1a7363dc05b1cf))
+* **retrieval:** stop rebuilds that leave coverage unchanged ([#3803](https://github.com/The-Vibe-Company/quivr/issues/3803)) ([c94f1b8](https://github.com/The-Vibe-Company/quivr/commit/c94f1b8a0b8dbecf8ab74378353ce2c54ccfdd91))
+
+
+### Performance Improvements
+
+* **connectors:** acquire archive pages without interval gaps ([#3838](https://github.com/The-Vibe-Company/quivr/issues/3838)) ([568de15](https://github.com/The-Vibe-Company/quivr/commit/568de1535cb7c9d04b86d5c22d2ec2e470f86172))
+* **ingestion:** batch archive embeddings across versions ([#3795](https://github.com/The-Vibe-Company/quivr/issues/3795)) ([62e7c86](https://github.com/The-Vibe-Company/quivr/commit/62e7c865385d55df07192471d099c4576f1b16ac))
+* **postgres:** bound queue observations and version purge discovery ([#3841](https://github.com/The-Vibe-Company/quivr/issues/3841)) ([a9e92fb](https://github.com/The-Vibe-Company/quivr/commit/a9e92fb193e6c1f9b4f3673c9abb231014e71adf))
+* **postgres:** move writes ahead of journal locks ([#3828](https://github.com/The-Vibe-Company/quivr/issues/3828)) ([03a0c38](https://github.com/The-Vibe-Company/quivr/commit/03a0c388edaf1d7ad393808444af9c593bfdf5fc))
+* **queues:** throttle backlog refreshes and use operation counters ([#3843](https://github.com/The-Vibe-Company/quivr/issues/3843)) ([98918e2](https://github.com/The-Vibe-Company/quivr/commit/98918e27356c7fd5a62cd4fb0529064c281e0a15))
+* **railway:** increase hosted embedding throughput ([#3799](https://github.com/The-Vibe-Company/quivr/issues/3799)) ([2a3e96d](https://github.com/The-Vibe-Company/quivr/commit/2a3e96def837f1f882a12ed92371663de57bba0d))
+* **railway:** send 16 concurrent Gemma embedding requests ([#3847](https://github.com/The-Vibe-Company/quivr/issues/3847)) ([cab7ebd](https://github.com/The-Vibe-Company/quivr/commit/cab7ebdd32f61128f1088059d2efa1aefe7db27f))
+* **rebuild:** allow up to 256 versions per rebuild step ([#3842](https://github.com/The-Vibe-Company/quivr/issues/3842)) ([e5dea49](https://github.com/The-Vibe-Company/quivr/commit/e5dea4921f8c8940514e8fc9209c8c0969d77567))
+* **retrieval:** re-embed rebuild candidates concurrently ([#3806](https://github.com/The-Vibe-Company/quivr/issues/3806)) ([c3d4340](https://github.com/The-Vibe-Company/quivr/commit/c3d43402cacc767986b5e453d94504acc2a62e86))
+
+## [2.0.0-alpha.5](https://github.com/The-Vibe-Company/quivr/compare/v2.0.0-alpha.4...v2.0.0-alpha.5) (2026-10-06)
+
+
+### Features
+
+* **connectors:** import object-storage archives resumably ([#3782](https://github.com/The-Vibe-Company/quivr/issues/3782)) ([a77071a](https://github.com/The-Vibe-Company/quivr/commit/a77071a4254008b46af460d3a11b53177cd12188))
+* **demo:** explore each corpus with facets and span corpora in the feed ([#3787](https://github.com/The-Vibe-Company/quivr/issues/3787)) ([86216ab](https://github.com/The-Vibe-Company/quivr/commit/86216ab920e50251880017fa3f334e8b188db8cf))
+* **quivr-search:** move page actions into the top bar and smooth page switches ([#3751](https://github.com/The-Vibe-Company/quivr/issues/3751)) ([d176389](https://github.com/The-Vibe-Company/quivr/commit/d176389ea84048106d8eb9b5f0094fc976e18602))
+* **retrieval:** filter search and catalogs by document metadata ([#3780](https://github.com/The-Vibe-Company/quivr/issues/3780)) ([719f612](https://github.com/The-Vibe-Company/quivr/commit/719f612694b8e707460cb7f158059d92f8a7c8ff))
+
+
+### Bug Fixes
+
+* **newsml-g2:** emit filterable common metadata ([#3786](https://github.com/The-Vibe-Company/quivr/issues/3786)) ([c884053](https://github.com/The-Vibe-Company/quivr/commit/c8840530e962ea2161d6f5d020073b19d8324188))
+* **railway:** run the NewsML-G2 normalizer in the demo ([#3788](https://github.com/The-Vibe-Company/quivr/issues/3788)) ([1c4af0f](https://github.com/The-Vibe-Company/quivr/commit/1c4af0fa77a42150d1fe515ee539674628441a1c))
+
+## [2.0.0-alpha.4](https://github.com/The-Vibe-Company/quivr/compare/v2.0.0-alpha.3...v2.0.0-alpha.4) (2026-10-06)
+
+
+### Features
+
+* **newsml-g2:** normalize IPTC text news items ([#3778](https://github.com/The-Vibe-Company/quivr/issues/3778)) ([7f3f669](https://github.com/The-Vibe-Company/quivr/commit/7f3f6695a06ae3e06b4a8ce62bf98b7742be27f7))
+
+
+### Bug Fixes
+
+* **images:** bound signing and verify large SBOMs without log stalls ([#3783](https://github.com/The-Vibe-Company/quivr/issues/3783)) ([4e4b921](https://github.com/The-Vibe-Company/quivr/commit/4e4b92161ae58b21eede6154f6d3e59f454469ce))
+* **ops:** restore safe configuration diagnostics and UTC logs ([#3779](https://github.com/The-Vibe-Company/quivr/issues/3779)) ([daa2087](https://github.com/The-Vibe-Company/quivr/commit/daa2087f7ed8450b819693bdd659e9413229f643))
+
+## [2.0.0-alpha.3](https://github.com/The-Vibe-Company/quivr/compare/v2.0.0-alpha.2...v2.0.0-alpha.3) (2026-10-06)
+
+
+### Bug Fixes
+
+* **images:** update Python runtimes and scan release images before merge ([#3776](https://github.com/The-Vibe-Company/quivr/issues/3776)) ([ae52859](https://github.com/The-Vibe-Company/quivr/commit/ae52859093109ca2fccf87aa16d6e023400c1cfa))
+
+## [2.0.0-alpha.2](https://github.com/The-Vibe-Company/quivr/compare/v2.0.0-alpha.1...v2.0.0-alpha.2) (2026-10-06)
+
+
+### Features
+
+* **migrations:** preserve rollback during schema upgrades ([#3766](https://github.com/The-Vibe-Company/quivr/issues/3766)) ([9f09a43](https://github.com/The-Vibe-Company/quivr/commit/9f09a433ae52cc041652324ff55c81d45f6eeecf))
+* **security:** attest release SBOMs and scan vulnerabilities ([#3767](https://github.com/The-Vibe-Company/quivr/issues/3767)) ([b6e0dd0](https://github.com/The-Vibe-Company/quivr/commit/b6e0dd0f418ea450315a7ece29d212d170e8f7c7))
+
+
+### Bug Fixes
+
+* **eval:** preserve campaign results through compute cleanup ([#3775](https://github.com/The-Vibe-Company/quivr/issues/3775)) ([3da2945](https://github.com/The-Vibe-Company/quivr/commit/3da29458f5d75f6c76d46bf17972bb81c29788a2))
+
+
+### Performance Improvements
+
+* **ci:** return quick checks in parallel ([#3773](https://github.com/The-Vibe-Company/quivr/issues/3773)) ([d67da0e](https://github.com/The-Vibe-Company/quivr/commit/d67da0e935badc81d1f36ccb8f141559dd1c9887))
+
+## [2.0.0-alpha.1](https://github.com/The-Vibe-Company/quivr/compare/v2.0.0-alpha.0...v2.0.0-alpha.1) (2026-10-06)
+
+
+### Features
+
+* **audit:** record sensitive actions atomically ([#3756](https://github.com/The-Vibe-Company/quivr/issues/3756)) ([45d6fce](https://github.com/The-Vibe-Company/quivr/commit/45d6fce17a2d1add79c2b54f23c1f6ffcdc3b547))
+* **conformance:** prove requirements with declarative cases ([#3748](https://github.com/The-Vibe-Company/quivr/issues/3748)) ([e2e6230](https://github.com/The-Vibe-Company/quivr/commit/e2e623067b823f5774a28be932e0f0f54dd0b51b))
+* **demo:** count the demo's stats over every article, not the latest 300 ([#3743](https://github.com/The-Vibe-Company/quivr/issues/3743)) ([860dff8](https://github.com/The-Vibe-Company/quivr/commit/860dff85d2c5b6d7575a736dca6e8a0308a63b59))
+* **load:** measure local load with free model stand-ins ([#3747](https://github.com/The-Vibe-Company/quivr/issues/3747)) ([85a8a74](https://github.com/The-Vibe-Company/quivr/commit/85a8a74c3a32463ff351365d73c96009a9e8fcf7))
+* **observability:** trace requests end to end with OpenTelemetry ([#3758](https://github.com/The-Vibe-Company/quivr/issues/3758)) ([93c165e](https://github.com/The-Vibe-Company/quivr/commit/93c165e817dbba2995f084aedf495db6279fa61d))
+* **ops:** add configurable structured logs and graceful drain ([#3752](https://github.com/The-Vibe-Company/quivr/issues/3752)) ([e5220d0](https://github.com/The-Vibe-Company/quivr/commit/e5220d07ed121c43f7487df4e6e8bfae46015e03))
+* **plugins:** sign engine requests to plugins ([#3749](https://github.com/The-Vibe-Company/quivr/issues/3749)) ([7043fcc](https://github.com/The-Vibe-Company/quivr/commit/7043fccc931a45867c883fab497fcf02860d09d5))
+* **release:** publish signed alpha images with release-please ([#3746](https://github.com/The-Vibe-Company/quivr/issues/3746)) ([c28e7b6](https://github.com/The-Vibe-Company/quivr/commit/c28e7b6a904827b526dc1f7efa2ead5e4b89f7ae))
+* **tls:** secure outgoing dependency connections ([#3745](https://github.com/The-Vibe-Company/quivr/issues/3745)) ([8f2b092](https://github.com/The-Vibe-Company/quivr/commit/8f2b092508d6a995084951055a923ad19b4800cd))
+
+
+### Bug Fixes
+
+* **eval:** overlap campaign quality and isolate latency ([#3763](https://github.com/The-Vibe-Company/quivr/issues/3763)) ([f786b80](https://github.com/The-Vibe-Company/quivr/commit/f786b80b41a6f051755aa563494feb37ee4132e3))
+* **eval:** pair and isolate campaign latency measurements ([#3755](https://github.com/The-Vibe-Company/quivr/issues/3755)) ([e646f0d](https://github.com/The-Vibe-Company/quivr/commit/e646f0dd7b76528291d84b82cd3f9267a0c60325))
+* **monitoring:** keep alert previews within their deadline ([#3742](https://github.com/The-Vibe-Company/quivr/issues/3742)) ([4f57f71](https://github.com/The-Vibe-Company/quivr/commit/4f57f7164597e2697b0bd5b587e67eef42d0059c))
+* **sdk:** send plugin replies promptly during article bursts ([#3750](https://github.com/The-Vibe-Company/quivr/issues/3750)) ([f12e22c](https://github.com/The-Vibe-Company/quivr/commit/f12e22c16cc4f9899cebb4babeed9dc229c833fa))
+* **search:** reuse canonical storage connections under load ([#3753](https://github.com/The-Vibe-Company/quivr/issues/3753)) ([af22816](https://github.com/The-Vibe-Company/quivr/commit/af22816cf6cf4967114b45c8cbb3c8a35af5cceb))
+
+
+### Performance Improvements
+
+* **demo:** make the demo fast and keep it fast ([#3744](https://github.com/The-Vibe-Company/quivr/issues/3744)) ([6787871](https://github.com/The-Vibe-Company/quivr/commit/6787871e1feb22880003b2ea8f8390a17c38d9ac))
+* **demo:** open an article, filter and switch tabs within 200 ms ([#3754](https://github.com/The-Vibe-Company/quivr/issues/3754)) ([b15342b](https://github.com/The-Vibe-Company/quivr/commit/b15342bf4b798b1b3b146de5f2510967633272ed))
+* **ingestion:** reduce burst indexing and alert latency ([#3764](https://github.com/The-Vibe-Company/quivr/issues/3764)) ([eb76cca](https://github.com/The-Vibe-Company/quivr/commit/eb76cca3b82237703aff00470f1d541da2647962))
+
+## Changelog

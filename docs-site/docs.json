@@ -1,0 +1,211 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Quivr",
+  "description": "An open-source engine that turns continuous content streams into search and alerts.",
+  "colors": {
+    "primary": "#5b3fd6",
+    "light": "#b29aff",
+    "dark": "#4b31be"
+  },
+  "api": {
+    "playground": {
+      "display": "interactive"
+    }
+  },
+  "contextual": {
+    "options": [
+      "copy",
+      "view",
+      "chatgpt",
+      "claude",
+      "mcp",
+      "cursor",
+      "vscode"
+    ]
+  },
+  "integrations": {
+    "posthog": {
+      "apiKey": "phc_pSFWFc94275asrYSX5PQffv7wE6vUsGDdUnBaDobgtMN",
+      "apiHost": "https://us.i.posthog.com",
+      "sessionRecording": false
+    }
+  },
+  "navigation": {
+    "groups": [
+      {
+        "group": "Overview",
+        "pages": [
+          {
+            "group": "Explore Quivr",
+            "pages": [
+              "index",
+              "overview/how-quivr-works",
+              "overview/plugin-system",
+              "overview/glossary"
+            ]
+          }
+        ]
+      },
+      {
+        "group": "Get started",
+        "pages": [
+          {
+            "group": "Get started",
+            "pages": [
+              "get-started/launch-quivr",
+              "get-started/first-search"
+            ]
+          }
+        ]
+      },
+      {
+        "group": "Guides",
+        "pages": [
+          {
+            "group": "Use Quivr",
+            "pages": [
+              "guides/add-content",
+              "guides/search",
+              "guides/connect-a-source",
+              "guides/alerts",
+              "guides/follow-changes",
+              "guides/search-images",
+              "guides/ai-agents"
+            ]
+          }
+        ]
+      },
+      {
+        "group": "Plugins",
+        "pages": [
+          {
+            "group": "Catalog",
+            "pages": [
+              "plugins/index"
+            ]
+          },
+          {
+            "group": "Sources",
+            "pages": [
+              "plugins/m365-mail",
+              "plugins/object-storage-archive",
+              "plugins/object-storage-prefix",
+              "plugins/push-source-sample",
+              "plugins/rss",
+              "plugins/x-list"
+            ]
+          },
+          {
+            "group": "Formats",
+            "pages": [
+              "plugins/image-metadata",
+              "plugins/newsml-g2",
+              "plugins/pdf-text"
+            ]
+          },
+          {
+            "group": "Embedding",
+            "pages": [
+              "plugins/multimodal-embed",
+              "plugins/crossmodal-image",
+              "plugins/core-ingest"
+            ]
+          },
+          {
+            "group": "Search",
+            "pages": [
+              "plugins/core-retrieve",
+              "plugins/http-rerank",
+              "plugins/jev-rerank",
+              "plugins/newsroom-retrieve"
+            ]
+          },
+          {
+            "group": "Alerts",
+            "pages": [
+              "plugins/alerts"
+            ]
+          }
+        ]
+      },
+      {
+        "group": "Operate",
+        "pages": [
+          {
+            "group": "Run Quivr",
+            "pages": [
+              "operate/install",
+              "operate/deploy",
+              "operate/security",
+              "operate/upgrade",
+              "operate/manage-plugins",
+              "operate/search-profiles",
+              "operate/vector-model",
+              "operate/scale",
+              "operate/measure-search",
+              "operate/troubleshoot",
+              "operate/receive-pushes"
+            ]
+          }
+        ]
+      },
+      {
+        "group": "Build a plugin",
+        "pages": [
+          {
+            "group": "Extend Quivr",
+            "pages": [
+              "build/overview",
+              "build/first-plugin",
+              "build/contributions",
+              "build/test-and-publish"
+            ]
+          },
+          {
+            "group": "Plugin author guides",
+            "pages": [
+              "plugins/overview",
+              "plugins/types",
+              "plugins/write-a-connector",
+              "plugins/push-source",
+              "plugins/write-an-ingestion-plugin",
+              "plugins/write-a-retrieval-plugin",
+              "plugins/optimize-newsroom-search",
+              "plugins/write-an-alert-rule"
+            ]
+          },
+          {
+            "group": "Moved pages",
+            "hidden": true,
+            "pages": [
+              "plugins/first-plugin"
+            ]
+          }
+        ]
+      },
+      {
+        "group": "Reference",
+        "pages": [
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/configuration",
+              "reference/cli",
+              "reference/mcp",
+              "reference/plugin-manifest",
+              "reference/plugin-protocol",
+              "reference/api",
+              "reference/compatibility",
+              "reference/known-limits"
+            ]
+          },
+          {
+            "group": "Endpoints",
+            "openapi": "openapi.yaml"
+          }
+        ]
+      }
+    ]
+  }
+}

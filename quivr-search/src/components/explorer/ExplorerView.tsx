@@ -1,0 +1,1292 @@
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Camera, ChartBar, Image as ImageIcon, MagnifyingGlass, UploadSimple, X } from "@phosphor-icons/react";
+import { APIError } from "../../lib/search";
+import {
+  COMMON_TYPES,
+  corpusNames,
+  exclusionNotice,
+  fieldLabel,
+  type Corpus,
+  type Exclusion,
+  type Field,
+} from "../../lib/corpora";
+import {
+  ageLabel,
+  countLabel,
+  estimateLabel,
+  explorerProfiles,
+  fetchExplore,
+  formatTimingDetail,
+  predicatesOf,
+  rangeLabel,
+  readState,
+  searchTimingMs,
+  TIMELINE_FIELD,
+  valueLabel,
+  writeState,
+  type ExploreItem,
+  type ExplorePage,
+  type ExplorerState,
+  type Modality,
+  type Range,
+} from "../../lib/explore";
+import { recentExplore } from "../../lib/recordCache";
+import type { SearchProfile } from "../../types";
+import {
+  formatImageTiming,
+  searchImages,
+  type ImageItem,
+  type ImagesSearchResponse,
+} from "../../lib/images";
+import { EmptyState, Notice } from "../ui";
+import { PhotoGrid as ImageGrid, PhotoSkeleton } from "../images/PhotoGrid";
+import { IMAGE_ACCEPT, useVisualQuery, type VisualQuery } from "../images/useVisualQuery";
+import { FacetColumn, FIRST } from "./Facets";
+import { Preview } from "./Preview";
+import { useFacetCounts, useNow } from "./useFacetCounts";
+import { byDate, dateOf, WireList, WireSkeleton } from "./WireList";
+import "../../explorer.css";
+
+// Loaded when first shown: the full page of a document, the timeline once
+// opened, the image viewer and the import form.
+const RecordPage = lazy(() => import("./RecordPage").then((m) => ({ default: m.RecordPage })));
+const Timeline = lazy(() => import("./Timeline").then((m) => ({ default: m.Timeline })));
+const ImageLightbox = lazy(() =>
+  import("../images/ImageLightbox").then((m) => ({ default: m.ImageLightbox })),
+);
+const UploadImage = lazy(() => import("../UploadImage").then((m) => ({ default: m.UploadImage })));
+
+// Below this width the page is one column and a row opens its document.
+const NARROW = "(max-width: 1099px)";
+const SEARCH_DELAY_MS = 180;
+const PhotoGrid = memo(ImageGrid);
+
+// The modes of the switcher: texts and images together, images alone in the
+// gallery, texts alone.
+const MODALITIES = [
+  ["all", "Tout", "Textes et images en parallèle"],
+  ["image", "Images", "Images seules, en galerie"],
+  ["text", "Textes", "Textes seuls"],
+] as const;
+const SEARCH_PROFILES = [
+  ["fast", "Rapide", "Recherche hybride sans reclassement"],
+  ["deep", "Approfondie", "Recherche avec reclassement des résultats"],
+] as const;
+// How many results a search by image shows.
+const VISUAL_LIMIT = 47;
+const PARALLEL_MODALITIES = ["text", "image"] as const;
+const IMAGE_STRIP_LIMIT = 16;
+
+/** A document with an image, as the gallery and its viewer show it. */
+const asImage = (item: ExploreItem): ImageItem | null =>
+  item.media
+    ? {
+        record_id: item.record_id,
+        version_id: item.version_id,
+        corpus_id: item.corpus_id || "",
+        headline: item.title || "Sans titre",
+        caption: item.excerpt || "",
+        source: String(item.metadata?.["metadata.source"]?.[0] || ""),
+        created_at: dateOf(item) || null,
+        media: item.media,
+        ...(item.score !== undefined ? { score: item.score } : {}),
+        ...(item.modality ? { modality: item.modality } : {}),
+      }
+    : null;
+
+const narrowQuery = () => window.matchMedia(NARROW);
+const subscribeNarrow = (change: () => void) => {
+  const query = narrowQuery();
+  query.addEventListener("change", change);
+  return () => query.removeEventListener("change", change);
+};
+
+/**
+ * The Explorer (THE-1171, THE-1204), the tab after the Fil: every corpus
+ * the demo reads, texts and images alike. On top, one search, by words or
+ * by an image, then the mode (Tout, Images, Textes), the corpora and the timeline,
+ * folded until asked for. Texts read in three columns: the facets with their
+ * counts, the wire list, the preview of the document selected. Images, and
+ * any search by image, show as a gallery with its viewer. The address keeps
+ * the whole view, and a document opens on its own page.
+ */
+export function ExplorerView({
+  corpus,
+  corpora,
+  corporaRead,
+  profiles,
+  picked,
+  all: allPicked,
+  onPicked,
+  record,
+  onRecord,
+  onReady,
+  initial,
+  onState,
+  notify,
+  onUnauthorized,
+}: {
+  /** The demo corpus, where an image imported goes. */
+  corpus: string;
+  corpora: Corpus[];
+  /** Whether the corpora were read, or could not be. */
+  corporaRead: boolean;
+  profiles: SearchProfile[] | undefined;
+  /** The corpora read; none until "Tous" knows them. */
+  picked: string[];
+  /** Whether "Tous" is picked: every corpus. */
+  all: boolean;
+  /** The corpora picked; none for "Tous". */
+  onPicked: (ids: string[]) => void;
+  record: string | null;
+  onRecord: (id: string | null) => void;
+  onReady: () => void;
+  /** The address the view starts from. */
+  initial: string;
+  /** The view's own part of the address, on each change. */
+  onState: (params: string) => void;
+  notify: (text: string) => void;
+  onUnauthorized: () => void;
+}) {
+  const [state, setState] = useState<ExplorerState>(() => readState(new URLSearchParams(initial)));
+  const [searchReset, setSearchReset] = useState(0);
+  const [page, setPage] = useState<ExplorePage | null>(null);
+  const [pageKey, setPageKey] = useState("");
+  const [imageStrip, setImageStrip] = useState<{ key: string; page?: ExplorePage; elapsedMs?: number } | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [error, setError] = useState("");
+  const [more, setMore] = useState<"idle" | "loading" | "error">("idle");
+  // With nothing selected, the preview shows the list's first row as first
+  // drawn, by date and by rank: a later page putting a newer row on top
+  // does not move it.
+  const [lead, setLead] = useState<{ key: string; byDate?: string; byRank?: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // Whether the other common fields were opened: they are counted then.
+  const [moreOpen, setMoreOpen] = useState(false);
+  // The timeline stays folded, and uncounted, until opened, unless the
+  // address picks a period.
+  const [timelineOpen, setTimelineOpen] = useState(() => !!(state.range || state.window));
+  // The facets column, folded away on request on a desktop.
+  const [facetsOpen, setFacetsOpen] = useState(true);
+  const [viewer, setViewer] = useState<number | null>(null);
+  const [importing, setImporting] = useState(false);
+  const narrow = useSyncExternalStore(subscribeNarrow, () => narrowQuery().matches);
+  const [listOpened, setListOpened] = useState(!record);
+  const listActive = listOpened || !record;
+  useEffect(() => {
+    if (!record) setListOpened(true);
+  }, [record]);
+  useEffect(() => {
+    if (record || status !== "loading") onReady();
+  }, [record, status, onReady]);
+  // A search by image replaces the search by words.
+  const dropText = useCallback(() => {
+    setSearchReset((n) => n + 1);
+    setState((s) => (s.q ? { ...s, q: "", selected: null, sort: "recent" } : s));
+  }, []);
+  const single = picked.length === 1 ? corpora.find((c) => c.corpus_id === picked[0]) : undefined;
+  const image = useVisualQuery({
+    corpus: single?.corpus_id || corpus,
+    disabled: importing || viewer !== null,
+    onStart: dropText,
+    onUnauthorized,
+  });
+  const visual = image.visual;
+  const profileModes = profiles && explorerProfiles(profiles);
+  const defaultMode = profileModes?.defaultMode;
+  const selectedMode = state.profile ?? defaultMode;
+  // With no explicit choice, use the engine's configured default.
+  const profile = state.q && state.profile ? profileModes?.targets[state.profile] : undefined;
+
+  useEffect(() => {
+    if (profiles && !profileModes && state.profile)
+      setState((s) => ({ ...s, profile: undefined }));
+  }, [profiles, profileModes, state.profile]);
+  useEffect(() => onState(writeState(state, defaultMode).toString()), [state, defaultMode, onState]);
+  // Another corpus picked starts the list again, with nothing selected.
+  const corporaShown = useRef(picked.join(","));
+  useEffect(() => {
+    if (corporaShown.current !== picked.join(",")) return;
+    corporaShown.current = picked.join(",");
+    setState((s) => (s.selected ? { ...s, selected: null } : s));
+  }, [picked]);
+  const clearVisual = image.clear;
+  const commitQuery = useCallback((q: string) => {
+    if (q) clearVisual();
+    setState((s) => (s.q === q ? s : { ...s, q, selected: null, sort: q ? s.sort : "recent" }));
+  }, [clearVisual]);
+
+  // Every field of the corpora read, for its type: the picked corpora's
+  // first, so a name two corpora share takes the type of the one browsed.
+  const types = useMemo(() => {
+    // The common fields' types are known before the corpora are read.
+    const out = new Map<string, Field["type"]>(COMMON_TYPES);
+    const order = [...corpora].sort(
+      (a, b) => Number(!picked.includes(a.corpus_id)) - Number(!picked.includes(b.corpus_id)),
+    );
+    const own = new Set<string>();
+    for (const c of order)
+      for (const f of [...c.common, ...c.own])
+        if (!own.has(f.name)) {
+          own.add(f.name);
+          out.set(f.name, f.type);
+        }
+    return out;
+  }, [corpora, picked]);
+  // Once the corpora are read, a field none of them declares leaves the
+  // address: a shared link naming one filters nothing.
+  useEffect(() => {
+    if (!corpora.length) return;
+    const unknown = Object.keys(state.selection).filter((field) => !types.has(field));
+    if (!unknown.length) return;
+    setState((s) => {
+      const selection = { ...s.selection };
+      for (const field of unknown) delete selection[field];
+      return { ...s, selection };
+    });
+  }, [corpora, types, state.selection]);
+  const modality: Modality = state.modality === "image" || state.modality === "text" ? state.modality : "all";
+  const predicates = useMemo(
+    () => predicatesOf(state.selection, types, state.range),
+    [state.selection, state.range, types],
+  );
+  // Images, or any search by image, show as a gallery.
+  const gallery = modality === "image" || !!visual;
+  const parallel = modality === "all" && !!state.q && !visual;
+  const workspaceModality = parallel ? "text" : modality;
+  const listKey = JSON.stringify([picked, predicates, state.q, modality, profile]);
+  // The list's current reads: a filter or corpus change aborts the page of
+  // "more" still on its way, which belongs to the list it leaves.
+  const reads = useRef<AbortController | null>(null);
+  const openedList = useRef(false);
+  const moreReading = useRef<AbortController | null>(null);
+  // The list's own scroll, on a desktop.
+  const scroller = useRef<HTMLDivElement>(null);
+  const listBox = useRef<HTMLElement>(null);
+  const listPosition = useRef<{ window: number; list: number; focused: HTMLElement | null }>(null);
+  const openRecord = useCallback((id: string) => {
+    listPosition.current = {
+      window: window.scrollY,
+      list: (scroller.current || listBox.current)?.scrollTop || 0,
+      focused: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    };
+    onRecord(id);
+  }, [onRecord]);
+  const closeRecord = useCallback(() => onRecord(null), [onRecord]);
+  useLayoutEffect(() => {
+    if (record) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    const old = listPosition.current;
+    if (!old) return;
+    listPosition.current = null;
+    (scroller.current || listBox.current)?.scrollTo({ top: old.list });
+    window.scrollTo(0, old.window);
+    old.focused?.focus({ preventScroll: true });
+  }, [record]);
+  // Filters restored from the address wait for the fields' types, unless
+  // the corpora could not be read; "Tous" waits for the corpora.
+  const typed = (corporaRead || !Object.keys(state.selection).length) && picked.length > 0;
+  // The fields counted, each on its own and fast first, never holding the
+  // list back: the timeline once opened; for texts, the first common
+  // fields, a corpus's own when it is picked alone, the others once opened
+  // or filtered on. The gallery counts no text field.
+  const rest = COMMON_TYPES.map(([name]) => name).filter((name) => name !== TIMELINE_FIELD && !FIRST.includes(name));
+  const own = (single?.own || []).map((f) => f.name);
+  const countedFields = [
+    ...(timelineOpen ? [TIMELINE_FIELD] : []),
+    ...(gallery
+      ? []
+      : [...FIRST, ...own, ...(moreOpen || rest.some((name) => state.selection[name]?.length) ? rest : [])]),
+  ];
+  const { counts, key: facetsKey, retry: retryCounts } = useFacetCounts({
+    corpora: picked,
+    predicates,
+    window: state.window,
+    modality: workspaceModality,
+    fields: countedFields,
+    enabled: listActive && typed && !visual,
+    onUnauthorized,
+  });
+
+  // A search by image: its own results, from the image search.
+  const [found, setFound] = useState<ImagesSearchResponse | null>(null);
+  const [foundStatus, setFoundStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [foundError, setFoundError] = useState("");
+  const blobId = visual?.blobId || "";
+  const scope = allPicked ? "" : picked.join(",");
+  useEffect(() => {
+    if (!blobId) return;
+    const controller = new AbortController();
+    setFoundStatus("loading");
+    setViewer(null);
+    searchImages(
+      { query_blob_id: blobId, ...(scope ? { corpora: scope.split(",") } : {}), limit: VISUAL_LIMIT },
+      controller.signal,
+    )
+      .then((data) => {
+        setFound(data);
+        setFoundStatus("ready");
+        listBox.current?.scrollTo({ top: 0 });
+      })
+      .catch((e) => {
+        if (controller.signal.aborted) return;
+        if (e instanceof APIError && e.status !== 401) return onUnauthorized();
+        setFoundError(e instanceof APIError ? e.message : "Les images ne s’affichent pas.");
+        setFoundStatus("error");
+      });
+    return () => controller.abort();
+  }, [blobId, scope, attempt, onUnauthorized]);
+
+  const searchingByImage = !!visual;
+  const waitingForProfile = !!(state.q && state.profile && !profiles);
+  useEffect(() => {
+    if (!listActive || !typed || searchingByImage || waitingForProfile) return;
+    const controller = new AbortController();
+    reads.current = controller;
+    near.current = false;
+    setStatus("loading");
+    setMore("idle");
+    setViewer(null);
+    setImageStrip(null);
+    const signal = controller.signal;
+    const show = (data: ExplorePage, first: { byDate?: string; byRank?: string }) => {
+      setPage(data);
+      setPageKey(listKey);
+      setLead({ key: listKey, ...first });
+      setStatus("ready");
+      // A different result list starts at the top.
+      (gallery ? listBox.current : scroller.current)?.scrollTo({ top: 0 });
+      if (listBox.current && listBox.current.getBoundingClientRect().top < 0)
+        listBox.current.scrollIntoView({ block: "start" });
+    };
+    const leadOf = (data: ExplorePage) => ({
+      byDate: byDate(data.items)[0]?.record_id,
+      byRank: data.items[0]?.record_id,
+    });
+    const showError = (e: unknown) => {
+      if (signal.aborted) return;
+      if (e instanceof APIError && e.status === 401) {
+        controller.abort();
+        return onUnauthorized();
+      }
+      setError(e instanceof APIError ? e.message : "Les documents ne s’affichent pas.");
+      setStatus("error");
+    };
+    Promise.resolve().then(async () => {
+      signal.throwIfAborted();
+      const cached = !openedList.current && !attempt ? recentExplore.get(listKey) : undefined;
+      openedList.current = true;
+      if (cached) {
+        show(cached.page, cached.lead);
+        if (cached.parallel) setImageStrip({ key: listKey, ...cached.parallel });
+        return;
+      }
+      if (!parallel) {
+        const data = await fetchExplore(picked, predicates, { q: state.q, modality: workspaceModality, profile }, signal);
+        if (signal.aborted) return;
+        const first = leadOf(data);
+        recentExplore.set(listKey, { page: data, lead: first });
+        show(data, first);
+        return;
+      }
+      const started = performance.now();
+      // Render each workspace as soon as its own search settles.
+      const settled = await Promise.allSettled(PARALLEL_MODALITIES.map(async (mode) => {
+        try {
+          const data = await fetchExplore(picked, predicates, {
+            q: state.q, modality: mode, profile,
+            ...(mode === "image" ? { limit: IMAGE_STRIP_LIMIT } : {}),
+          }, signal);
+          signal.throwIfAborted();
+          if (mode !== "text") show(data, leadOf(data));
+          if (mode === "image") setImageStrip({ key: listKey, page: data });
+          return data;
+        } catch (e) {
+          if (mode === "text" || (e instanceof APIError && e.status === 401)) showError(e);
+          if (mode === "image" && !signal.aborted) setImageStrip({ key: listKey });
+          throw e;
+        }
+      }));
+      if (signal.aborted) return;
+      const results = new Map(PARALLEL_MODALITIES.map((mode, index) => [mode, settled[index]]));
+      const text = results.get("text");
+      const images = results.get("image");
+      const elapsedMs = Math.round(performance.now() - started);
+      const strip = { page: images?.status === "fulfilled" ? images.value : undefined, elapsedMs };
+      setImageStrip({ key: listKey, ...strip });
+      if (text?.status === "fulfilled" && images?.status === "fulfilled") {
+        recentExplore.set(listKey, { page: text.value, lead: leadOf(text.value), parallel: strip });
+      }
+    }).catch(showError);
+    return () => controller.abort();
+    // The key holds the corpora, predicates, query, modality and search profile.
+  }, [listKey, attempt, listActive, typed, searchingByImage, waitingForProfile, onUnauthorized]);
+
+  const pageCurrent = pageKey === listKey;
+  // The facade returns one bounded set of search hits. Cursors belong to browsing.
+  const nextCursor = state.q ? undefined : page?.next_cursor;
+  const loadMore = () => {
+    const controller = reads.current;
+    if (!pageCurrent || !page || !nextCursor || more === "loading" || !controller || moreReading.current === controller) return;
+    moreReading.current = controller;
+    setMore("loading");
+    fetchExplore(picked, predicates, { cursor: nextCursor, modality }, controller.signal)
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        const shown = new Set(page.items.map((item) => item.record_id));
+        const combined = { ...next, items: [...page.items, ...next.items.filter((item) => !shown.has(item.record_id))] };
+        setPage(combined);
+        setMore("idle");
+      })
+      .catch((e) => {
+        if (controller.signal.aborted) return;
+        if (e instanceof APIError && e.status === 401) return onUnauthorized();
+        setMore("error");
+      })
+      .finally(() => {
+        if (moreReading.current === controller) moreReading.current = null;
+      });
+  };
+
+  // The corpora that do not fit scroll sideways, the edge faded while some
+  // remain hidden past it.
+  const switchRef = useRef<HTMLDivElement>(null);
+  const [switchOverflow, setSwitchOverflow] = useState(false);
+  useEffect(() => {
+    const element = switchRef.current;
+    if (!element) return;
+    const measure = () =>
+      setSwitchOverflow(element.scrollLeft + element.clientWidth < element.scrollWidth - 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    element.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", measure);
+    };
+  }, [narrow, corpora, listActive]);
+
+  // The next page loads as the end of the list comes near, the button
+  // staying as a fallback; a failed page waits for its "Réessayer". Only
+  // coming near loads: rows a page puts back above the reader (by date)
+  // leave the end in sight, and must not chain page after page unasked.
+  const sentinel = useRef<HTMLDivElement>(null);
+  const near = useRef(false);
+  const loadNext = useRef(loadMore);
+  loadNext.current = loadMore;
+  const hasMore = !record && pageCurrent && !!nextCursor && more === "idle" && status === "ready" && !visual;
+  useEffect(() => {
+    const target = sentinel.current;
+    if (!hasMore || !target) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const now = entries.some((e) => e.isIntersecting);
+        if (now && !near.current) loadNext.current();
+        near.current = now;
+      },
+      // On a narrow screen the page scrolls; on desktop the list or gallery scrolls itself.
+      { root: narrow ? null : gallery ? listBox.current : scroller.current, rootMargin: "0px 0px 600px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, narrow, gallery, page]);
+
+  // A filter change starts the list again, with nothing selected.
+  const filter = useCallback((change: (s: ExplorerState) => Partial<ExplorerState>) => {
+    setState((s) => ({ ...s, ...change(s), selected: null }));
+  }, []);
+  const toggle = (field: string, value: string) =>
+    filter((s) => {
+      const values = s.selection[field] || [];
+      const next = values.includes(value) ? values.filter((v) => v !== value) : [...values, value];
+      const selection = { ...s.selection, [field]: next };
+      if (!next.length) delete selection[field];
+      return { selection };
+    });
+  // A corpus's own date picks one period, or none.
+  const pickPeriod = (field: string, period: string | undefined) =>
+    filter((s) => {
+      const selection = { ...s.selection, [field]: period ? [period] : [] };
+      if (!period) delete selection[field];
+      return { selection };
+    });
+  const setRange = useCallback((range: Range | undefined) => filter(() => ({ range })), [filter]);
+  const setWindow = useCallback((window: Range | undefined) => setState((s) => ({ ...s, window })), []);
+  const setModality = (next: Modality) => {
+    // Another mode leaves a search by image.
+    if (visual) image.clear();
+    filter(() => ({ modality: next === "all" ? undefined : next }));
+  };
+  const clearAll = () => filter(() => ({ selection: {}, range: undefined, window: undefined }));
+  // On a narrow screen there is no preview: a click opens the document.
+  const select = useCallback((id: string, by: "click" | "key") => {
+    if (narrow && by !== "click") openRecord(id);
+    else setState((s) => s.selected === id ? s : { ...s, selected: id });
+  }, [narrow, openRecord]);
+
+  const nameOf = useCallback((id?: string) => corpora.find((c) => c.corpus_id === id)?.name || id || "", [corpora]);
+  const corpusOf = useCallback((item: ExploreItem) => picked.length > 1 ? nameOf(item.corpus_id) : "", [picked.length, nameOf]);
+  const all = allPicked || (corpora.length > 0 && corpora.every((c) => picked.includes(c.corpus_id)));
+  // How many documents the corpora picked hold, once each is counted.
+  const counted = corpora.filter((c) => picked.includes(c.corpus_id));
+  const documents =
+    counted.length === new Set(picked).size && counted.every((c) => c.documents !== undefined)
+      ? counted.reduce((n, c) => n + c.documents!, 0)
+      : undefined;
+  // The timeline's counts, and its total, for the filters shown.
+  const timelineCount = counts.get(TIMELINE_FIELD);
+  const fresh = timelineCount?.key === facetsKey ? timelineCount : undefined;
+  // Ages shown here and in the column are read again together.
+  const now = useNow(!!fresh?.as_of);
+  // Only filters the requests carry show as active: a field of unknown type is not.
+  const picks = Object.entries(state.selection)
+    .filter(([field]) => types.has(field))
+    .flatMap(([field, values]) => values.map((value) => ({ field, value })));
+  // The mode is not a filter: it shows as the switcher's choice.
+  const active = picks.length + (state.range ? 1 : 0);
+  // The corpora left out, as the list and the common fields' counts of the
+  // same filters report them.
+  const excluded = mergeExclusions([
+    ...(page?.excluded_corpora || []),
+    ...[...counts]
+      .filter(([field, count]) => field.startsWith("metadata.") && count.key === facetsKey)
+      .flatMap(([, count]) => count.excluded_corpora || []),
+  ]);
+  const timeline = timelineCount?.fields?.[0];
+  // A search keeps its rank on request; otherwise rows go by date.
+  const byDay = !state.q || state.sort !== "relevance";
+  const workspacePage = parallel && !pageCurrent ? null : page;
+  const items = useMemo(() => (byDay ? byDate(workspacePage?.items || []) : workspacePage?.items || []), [workspacePage, byDay]);
+  const first = lead?.key === listKey ? (byDay ? lead.byDate : lead.byRank) : undefined;
+  const previewed = parallel && !items.some((item) => item.record_id === state.selected)
+    ? first || null
+    : state.selected || first || items[0]?.record_id || null;
+  const previewItem = items.find((item) => item.record_id === previewed);
+  const currentStrip = parallel && imageStrip?.key === listKey ? imageStrip : null;
+  const photoPage = parallel ? currentStrip?.page : page;
+  // The viewer follows the gallery or the rail, in the same order as its cards.
+  const photos = useMemo(
+    () => (visual ? found?.items || [] : (parallel ? photoPage?.items || [] : items).map(asImage).filter((i): i is ImageItem => !!i)),
+    [visual, found, parallel, photoPage, items],
+  );
+  const stripLoading = parallel && !currentStrip && typed && !waitingForProfile;
+  const visualReady = !!visual && !!blobId && foundStatus === "ready" && !!found;
+  const timingMs = visual
+    ? undefined
+    : parallel ? currentStrip?.elapsedMs
+    : state.q && status === "ready" ? searchTimingMs(page?.timing) : undefined;
+  const timingText = visualReady
+    ? formatImageTiming(found!.timing, found!.mode)
+    : timingMs !== undefined ? `${countLabel(timingMs)} ms` : "";
+  const timingDetail = visualReady
+    ? formatTimingDetail(found!.timing?.phases)
+    : parallel && timingMs !== undefined
+      ? [
+          "Durée des recherches en parallèle",
+          ...([["Textes", workspacePage], ["Images", currentStrip?.page]] as const).flatMap(([label, result]) => {
+            const detail = formatTimingDetail(result?.timing);
+            return detail ? [`${label} : ${detail}`] : [];
+          }),
+        ].join("\n")
+    : timingMs !== undefined ? formatTimingDetail(page?.timing) : "";
+  const noun = (n: number, word: string) => `${word}${n > 1 ? "s" : ""}`;
+  const shown = gallery ? photos.length : items.length;
+  const count = visual
+    ? visualReady
+      ? `${countLabel(found!.total)} ${noun(found!.total, "image")} ${noun(found!.total, "similaire")}`
+      : ""
+    : state.q
+      ? status === "ready" && workspacePage
+        ? workspacePage.bounded
+          ? `${countLabel(shown)} ${noun(shown, "premier")} ${noun(shown, "résultat")}`
+          : `${countLabel(shown)} ${noun(shown, "résultat")}`
+        : ""
+      : !predicates.length && modality === "all" && documents !== undefined
+        ? `${countLabel(documents)} ${noun(documents, "document")}`
+        : fresh?.total !== undefined && !gallery && modality === "all"
+          ? // Counts go by publication date: without a range, undated documents are not counted.
+            `${estimateLabel(fresh.total, fresh.approximate)} ${noun(fresh.total, "document")}${state.range ? "" : fresh.total > 1 ? " datés" : " daté"}${fresh.as_of && ageLabel(fresh.as_of, now) ? `, comptés ${ageLabel(fresh.as_of, now)}` : ""}`
+          : status === "ready" && page
+            ? // What is loaded, and more to come.
+              `${countLabel(shown)}${nextCursor ? "+" : ""} ${noun(shown, gallery ? "image" : "document")}`
+            : "";
+  // Corpora the gallery leaves out, said quietly: a corpus of texts alone has no image to show.
+  // Both explore.mjs (fields: [], reason: "modality_filter_unavailable") and images.mjs (fields: ["modality"])
+  // signal modality-only exclusions; operational reasons (filter_too_broad, unavailable, etc.) keep exclusionNotice.
+  const galleryExcluded = gallery ? (visual ? found?.excluded_corpora || [] : page?.excluded_corpora || []) : [];
+  const galleryNote = galleryExcluded.length
+    ? galleryExcluded.every((e) =>
+        e.fields.length ? e.fields.every((f) => f === "modality") : !e.reason || e.reason === "modality_filter_unavailable",
+      )
+      ? `${galleryExcluded.length > 1 ? "Sans images ici" : "Sans image ici"} : ${corpusNames(galleryExcluded.map((e) => e.corpus_id), corpora)}.`
+      : exclusionNotice(galleryExcluded, corpora)
+    : "";
+
+  const facetColumn = (
+    <FacetColumn
+      counts={counts}
+      current={facetsKey}
+      fields={{ own, rest }}
+      more={countedFields.includes(rest[0])}
+      onMore={() => setMoreOpen(true)}
+      onRetry={retryCounts}
+      single={single}
+      excluded={status === "ready" ? excluded : []}
+      corpora={corpora}
+      selection={state.selection}
+      onToggle={toggle}
+      onPick={pickPeriod}
+    />
+  );
+
+  const switcher = corpora.length > 1 && (
+    <div
+      className="explorer-switch"
+      role="group"
+      aria-label="Corpus"
+      ref={switchRef}
+      data-overflow={switchOverflow || undefined}
+    >
+      <button type="button" aria-pressed={all} onClick={() => onPicked([])}>
+        Tous
+        {corpora.every((c) => c.documents !== undefined) && (
+          <span className="explorer-switch-count">
+            {countLabel(corpora.reduce((n, c) => n + (c.documents || 0), 0))}
+          </span>
+        )}
+      </button>
+      {corpora.map((c) => (
+        <button
+          key={c.corpus_id}
+          type="button"
+          aria-pressed={!all && single?.corpus_id === c.corpus_id}
+          onClick={() => onPicked([c.corpus_id])}
+        >
+          {c.name}
+          {c.documents !== undefined && <span className="explorer-switch-count">{countLabel(c.documents)}</span>}
+        </button>
+      ))}
+    </div>
+  );
+
+  const moreButton = (
+    pageCurrent && nextCursor && !visual ? (
+      <div className="explorer-more" ref={sentinel}>
+        {more === "error" ? (
+          <>
+            <p className="error-text" role="alert">
+              La suite ne s’affiche pas.
+            </p>
+            <button type="button" className="button" onClick={loadMore}>
+              Réessayer
+            </button>
+          </>
+        ) : (
+          <button type="button" className="link-button" disabled={more === "loading"} onClick={loadMore}>
+            {more === "loading" ? "Chargement…" : gallery ? "Afficher plus d’images" : "Afficher plus de documents"}
+          </button>
+        )}
+      </div>
+    ) : null
+  );
+
+  const empty = (
+    <EmptyState
+      className="empty-state"
+      icon={gallery ? <ImageIcon size={26} aria-hidden="true" /> : undefined}
+      title={
+        visual
+          ? "Aucune image similaire."
+          : gallery
+            ? state.q || active
+              ? "Aucune image pour ces critères."
+              : "Aucune image pour l’instant."
+            : parallel && photos.length > 0
+              ? "Aucun texte pour ces critères."
+            : state.q || active
+              ? "Aucun document pour ces critères."
+              : "Aucun document pour l’instant."
+      }
+      actions={
+        <>
+          {visual && (
+            <button type="button" className="button" onClick={image.clear}>
+              Effacer la recherche par image
+            </button>
+          )}
+          {!visual && state.range && (
+            <button type="button" className="button" onClick={() => filter(() => ({ range: undefined, window: undefined }))}>
+              Élargir la période
+            </button>
+          )}
+          {!visual && picks.length > 0 && (
+            <button type="button" className="button" onClick={() => filter(() => ({ selection: {} }))}>
+              Retirer les filtres
+            </button>
+          )}
+          {!visual && modality !== "all" && (
+            <button type="button" className="button" onClick={() => setModality("all")}>
+              Tous les types
+            </button>
+          )}
+          {!visual && state.q && (
+            <button type="button" className="button" onClick={dropText}>
+              Effacer la recherche
+            </button>
+          )}
+          {gallery && !visual && !state.q && !active && (
+            <button type="button" className="button" onClick={() => setImporting(true)}>
+              <UploadSimple size={16} aria-hidden="true" />
+              Importer une image
+            </button>
+          )}
+        </>
+      }
+    >
+      {visual
+        ? "Essayez une autre image de référence, ou élargissez aux autres corpus."
+        : parallel && photos.length > 0
+          ? "Les images trouvées sont disponibles ci-dessus."
+        : state.q || active
+          ? "Élargissez la période ou retirez un filtre pour voir plus de documents."
+          : gallery
+            ? "Importez une image JPEG, PNG ou WebP ou connectez un dossier d’images."
+            : "Les documents de ce corpus apparaîtront ici dès leur arrivée."}
+    </EmptyState>
+  );
+
+  // The gallery: the search by image's results, or the documents with an image.
+  const galleryStatus = visual ? (blobId ? foundStatus : "loading") : status;
+  const galleryBody =
+    galleryStatus === "error" ? (
+      <Notice
+        title="Les images ne s’affichent pas."
+        onRetry={() => setAttempt((n) => n + 1)}
+        actions={
+          visual ? (
+            <button type="button" className="button" onClick={image.clear}>
+              Revenir à la galerie
+            </button>
+          ) : undefined
+        }
+      >
+        {visual ? foundError : error}
+      </Notice>
+    ) : (visual ? galleryStatus === "loading" && !visualReady : !pageCurrent) ? (
+      <PhotoSkeleton />
+    ) : photos.length === 0 ? (
+      !visual && nextCursor ? (
+        <EmptyState
+          icon={<ImageIcon size={26} aria-hidden="true" />}
+          title="Aucune image sur cette page."
+          actions={moreButton}
+        >
+          Les pages suivantes peuvent contenir des images.
+        </EmptyState>
+      ) : empty
+    ) : (
+      <div data-pending={galleryStatus === "loading" || undefined} className="explorer-rows">
+        {!visual && page?.low_confidence && photos.length > 0 && (
+          <Notice tone="info" title="Aucune correspondance exacte">
+            Voici les images les plus proches.
+          </Notice>
+        )}
+        <PhotoGrid
+          items={photos}
+          label={visual ? "Images similaires" : state.q ? "Images trouvées" : "Galerie d’images"}
+          corpusName={nameOf}
+          onOpen={setViewer}
+          onSimilar={image.similar}
+        />
+        {moreButton ||
+          (photos.length > 0 && !visual && (
+            <p className="explorer-end">
+              Fin de la galerie · {countLabel(photos.length)} image{photos.length > 1 ? "s" : ""}
+            </p>
+          ))}
+      </div>
+    );
+
+  const documentPage = record && (
+    <main className="board explorer-board" data-record>
+      <h1 className="visually-hidden">Explorer</h1>
+      <Suspense fallback={<WireSkeleton rows={6} />}>
+        <RecordPage
+          key={record}
+          id={record}
+          expectedVersion={items.find((item) => item.record_id === record)?.version_id}
+          onBack={closeRecord}
+          onUnauthorized={onUnauthorized}
+        />
+      </Suspense>
+    </main>
+  );
+
+  const list = listActive && (
+    <main className="board explorer-board" hidden={!!record} data-gallery={gallery || undefined} {...image.drop}>
+      <h1 className="visually-hidden">Explorer</h1>
+      {image.dragging && (
+        <div className="explorer-drop" aria-hidden="true">
+          <div className="explorer-drop-card">
+            <Camera size={28} aria-hidden="true" />
+            <p>Déposez une image pour trouver des visuels similaires</p>
+            <span>JPEG, PNG ou WebP · 10 Mo max</span>
+          </div>
+        </div>
+      )}
+      <div className="explorer">
+        <header className="explorer-head">
+          <div className="explorer-search-row">
+            <ExplorerSearchBar
+              key={searchReset}
+              query={state.q}
+              onCommitQuery={commitQuery}
+              visual={visual}
+              uploading={image.uploading}
+              gallery={gallery}
+              documents={documents}
+              clearImage={clearVisual}
+              searchFile={image.searchFile}
+            />
+            <button type="button" className="button explorer-import" onClick={() => setImporting(true)}>
+              <UploadSimple size={16} aria-hidden="true" />
+              <span>Importer une image</span>
+            </button>
+          </div>
+          {image.error && (
+            <p className="explorer-note" data-tone="error" role="alert">
+              <span>
+                <strong>Impossible d’analyser cette image.</strong> {image.error}
+              </span>
+              <button type="button" className="link-button" onClick={image.dismissError}>
+                Fermer
+              </button>
+            </p>
+          )}
+          <div className="explorer-controls">
+            <div className="explorer-modality" role="group" aria-label="Type de contenu">
+              {MODALITIES.map(([value, label, tip]) => (
+                <button
+                  key={value}
+                  type="button"
+                  title={tip}
+                  aria-pressed={visual ? value === "image" : modality === value}
+                  onClick={() => setModality(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {!visual && !image.uploading && profileModes && (
+              <div className="explorer-modality" role="group" aria-label="Mode de recherche">
+                {SEARCH_PROFILES.map(([value, label, tip]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    title={tip}
+                    aria-pressed={selectedMode === value}
+                    onClick={() => {
+                      if (selectedMode !== value) filter(() => ({ profile: value }));
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {switcher}
+            {!visual && (
+              <button
+                type="button"
+                className="explorer-chrono"
+                aria-expanded={timelineOpen}
+                aria-controls="explorer-timeline"
+                onClick={() => setTimelineOpen((open) => !open)}
+              >
+                <ChartBar size={14} aria-hidden="true" />
+                Chronologie
+              </button>
+            )}
+          </div>
+        </header>
+        {timelineOpen && !visual && (
+          <div id="explorer-timeline">
+            <Suspense fallback={<div className="timeline timeline-loading" aria-hidden="true" />}>
+              <Timeline
+                facet={timeline}
+                stale={!fresh}
+                approximate={timelineCount?.approximate}
+                asOf={fresh?.as_of}
+                error={timelineCount?.error || (fresh ? fresh.refineError : undefined)}
+                now={now}
+                onRetry={retryCounts}
+                range={state.range}
+                window={state.window}
+                onRange={setRange}
+                onWindow={setWindow}
+              />
+            </Suspense>
+          </div>
+        )}
+        <div className="explorer-toolbar">
+          <div className="explorer-picks" role="group" aria-label="Filtres actifs">
+            <span className="explorer-count" role="status">
+              {count}
+              {state.q && count && <span className="explorer-query"> pour « {state.q} »</span>}
+            </span>
+            {timingText && (
+              <span className="explorer-timing" title={timingDetail || undefined}>
+                {timingText}
+              </span>
+            )}
+            {!visual && state.range && (
+              <button type="button" className="pick-chip" onClick={() => filter(() => ({ range: undefined }))}>
+                <span className="pick-field">Période</span> {rangeLabel(state.range)}
+                <X size={12} aria-hidden="true" />
+                <span className="visually-hidden">, retirer ce filtre</span>
+              </button>
+            )}
+            {!visual &&
+              picks.map(({ field, value }) => (
+                <button key={`${field}:${value}`} type="button" className="pick-chip" onClick={() => toggle(field, value)}>
+                  <span className="pick-field">{fieldLabel(field)}</span> {valueLabel(value, types.get(field), field)}
+                  <X size={12} aria-hidden="true" />
+                  <span className="visually-hidden">, retirer ce filtre</span>
+                </button>
+              ))}
+            {!visual && active > 0 && (
+              <button type="button" className="link-button explorer-clear" onClick={clearAll}>
+                Tout effacer
+              </button>
+            )}
+          </div>
+          {!gallery && !narrow && (
+            <button
+              type="button"
+              className="link-button explorer-facets-toggle"
+              aria-expanded={facetsOpen}
+              onClick={() => setFacetsOpen((open) => !open)}
+            >
+              {facetsOpen ? "Masquer les filtres" : `Afficher les filtres${active ? ` (${active})` : ""}`}
+            </button>
+          )}
+        </div>
+        {galleryNote && (
+          <p className="explorer-note" role="note">
+            {galleryNote}
+          </p>
+        )}
+        {parallel && (photos.length > 0 || stripLoading) && (
+          <section className="explorer-image-strip" aria-label="Images trouvées">
+            <header className="explorer-image-strip-head">
+              <h2>Images</h2>
+              {photos.length > 0 && (
+                <>
+                  <span className="explorer-image-strip-count">
+                    {countLabel(photos.length)}{currentStrip?.page?.bounded ? "+" : ""} {noun(photos.length, "image")}
+                  </span>
+                  <button type="button" className="link-button" onClick={() => setModality("image")}>
+                    Voir toutes les images
+                  </button>
+                </>
+              )}
+            </header>
+            {stripLoading ? <PhotoSkeleton count={6} /> : (
+              <PhotoGrid items={photos} label="Miniatures" corpusName={nameOf} onOpen={setViewer} onSimilar={image.similar} />
+            )}
+          </section>
+        )}
+        {gallery ? (
+          <section className="explorer-gallery" aria-label="Images trouvées" ref={listBox}>
+            {galleryBody}
+          </section>
+        ) : (
+          <div className="explorer-columns" data-facets={narrow || facetsOpen ? undefined : "closed"}>
+            {narrow ? (
+              <details className="facets-drawer">
+                <summary>Filtres{active ? ` (${active})` : ""}</summary>
+                {facetColumn}
+              </details>
+            ) : (
+              facetsOpen && facetColumn
+            )}
+            <section className="explorer-list" aria-label="Documents trouvés" ref={listBox}>
+              {state.q && (
+                <label className="explorer-sort">
+                  <span className="visually-hidden">Trier</span>
+                  <select
+                    value={state.sort}
+                    onChange={(event) =>
+                      setState((s) => ({ ...s, sort: event.target.value === "relevance" ? "relevance" : "recent" }))
+                    }
+                  >
+                    <option value="recent">Plus récentes</option>
+                    <option value="relevance">Pertinence</option>
+                  </select>
+                </label>
+              )}
+              {!state.q && <span className="explorer-sort explorer-sort-fixed">Plus récentes</span>}
+              <div className="explorer-scroll" ref={scroller}>
+                {state.q && status === "ready" && workspacePage?.retrieval_profile?.degraded?.some((d) => d.reason === "vectors_unavailable") && (
+                  <Notice tone="info" title="Recherche par sens indisponible pendant la reconstruction, résultats par mots-clés pour les corpus concernés" />
+                )}
+                {(parallel && !pageCurrent && status !== "error") || (status === "loading" && !workspacePage) ? (
+                  <WireSkeleton />
+                ) : status === "error" ? (
+                  <Notice title="Les documents ne s’affichent pas." onRetry={() => setAttempt((n) => n + 1)}>
+                    {error}
+                  </Notice>
+                ) : workspacePage && items.length === 0 && !nextCursor ? (
+                  empty
+                ) : (
+                  workspacePage && (
+                    <div data-pending={status === "loading" || undefined} className="explorer-rows">
+                      <WireList
+                        items={items}
+                        byDay={byDay}
+                        selected={previewed}
+                        corpusOf={corpusOf}
+                        onSelect={select}
+                        onOpen={openRecord}
+                      />
+                      {moreButton ||
+                        (items.length > 0 && (
+                          <p className="explorer-end">
+                            Fin de la liste · {countLabel(items.length)} document{items.length > 1 ? "s" : ""}
+                          </p>
+                        ))}
+                    </div>
+                  )
+                )}
+              </div>
+            </section>
+            {!narrow && (
+              <aside className="explorer-preview" aria-label="Aperçu">
+                {previewed ? (
+                  <Preview
+                    key={`${previewed}:${previewItem?.version_id || ""}`}
+                    id={previewed}
+                    item={previewItem}
+                    onOpen={openRecord}
+                    onUnauthorized={onUnauthorized}
+                  />
+                ) : (
+                  <p className="facets-note">
+                    {status === "ready" ? "Choisissez un document pour le lire ici." : ""}
+                  </p>
+                )}
+              </aside>
+            )}
+          </div>
+        )}
+      </div>
+      {viewer !== null && photos[viewer] && (
+        <Suspense fallback={null}>
+          <ImageLightbox
+            items={photos}
+            index={viewer}
+            corpusName={nameOf}
+            onIndex={setViewer}
+            onClose={() => setViewer(null)}
+            onSimilar={(item, blob) => {
+              setViewer(null);
+              image.similar(item, blob);
+            }}
+            onExplore={(id) => {
+              setViewer(null);
+              openRecord(id);
+            }}
+            onUnauthorized={onUnauthorized}
+          />
+        </Suspense>
+      )}
+      {importing && (
+        <Suspense
+          fallback={
+            <div className="toast-region" role="status">
+              <p className="toast">Chargement…</p>
+            </div>
+          }
+        >
+          <UploadImage
+            corpus={corpus}
+            onClose={() => setImporting(false)}
+            onAdded={() => {
+              recentExplore.clear();
+              notify("Image importée. Elle apparaît dans l’Explorer dès qu’elle est indexée.");
+              if (!visual) setAttempt((n) => n + 1);
+            }}
+            onOpen={(id) => {
+              setImporting(false);
+              openRecord(id);
+            }}
+            onUnauthorized={onUnauthorized}
+          />
+        </Suspense>
+      )}
+    </main>
+  );
+
+  return <>{documentPage}{list}</>;
+}
+
+const ExplorerSearchBar = memo(function ExplorerSearchBar({
+  query,
+  onCommitQuery,
+  visual,
+  uploading,
+  gallery,
+  documents,
+  clearImage,
+  searchFile,
+}: {
+  query: string;
+  onCommitQuery: (query: string) => void;
+  visual: VisualQuery | null;
+  uploading: boolean;
+  gallery: boolean;
+  documents?: number;
+  clearImage: () => void;
+  searchFile: (file?: File) => Promise<void>;
+}) {
+  const [input, setInput] = useState(query);
+  const searchField = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const submitText = () => {
+    clearTimeout(timer.current);
+    onCommitQuery(input.trim());
+  };
+  useEffect(() => {
+    const typed = input.trim();
+    if (typed === query) return;
+    timer.current = setTimeout(() => onCommitQuery(typed), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer.current);
+  }, [input, query, onCommitQuery]);
+
+  return (
+    <form
+      role="search"
+      className="explorer-search"
+      data-active={!!input || !!visual || undefined}
+      onSubmit={(event) => {
+        event.preventDefault();
+        submitText();
+      }}
+    >
+      <span className="explorer-search-icon" aria-hidden="true">
+        <MagnifyingGlass size={18} />
+      </span>
+      {visual && (
+        <span className="explorer-visual" role="status">
+          {visual.previewSrc ? (
+            <img src={visual.previewSrc} alt="" className="explorer-visual-thumb" />
+          ) : (
+            <span className="explorer-visual-thumb">
+              <ImageIcon size={14} aria-hidden="true" />
+            </span>
+          )}
+          <span className="explorer-visual-label">
+            <span className="explorer-visual-kind">
+              {uploading ? "Analyse de l’image…" : visual.kind === "similar" ? "Images similaires à" : "Recherche par image"}
+            </span>{" "}
+            <span className="explorer-visual-name">{visual.label}</span>
+          </span>
+          <button
+            type="button"
+            className="explorer-visual-clear"
+            aria-label="Effacer la recherche par image"
+            onClick={() => {
+              clearImage();
+              searchField.current?.focus();
+            }}
+          >
+            <X size={12} aria-hidden="true" />
+          </button>
+        </span>
+      )}
+      <input
+        id="explorer-search"
+        ref={searchField}
+        type="search"
+        aria-label="Chercher dans les documents"
+        placeholder={
+          visual
+            ? "Ou tapez des mots pour chercher par texte"
+            : gallery
+              ? "Décrire l’image cherchée : un lieu, un objet, une scène…"
+              : documents !== undefined
+                ? `Chercher dans ${countLabel(documents)} document${documents > 1 ? "s" : ""}`
+                : "Chercher dans les documents"
+        }
+        value={input}
+        maxLength={500}
+        autoComplete="off"
+        onChange={(event) => setInput(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && input) {
+            event.preventDefault();
+            setInput("");
+          }
+        }}
+      />
+      {input ? (
+        <button
+          type="button"
+          className="explorer-search-clear"
+          onClick={() => {
+            setInput("");
+            searchField.current?.focus();
+          }}
+        >
+          Effacer
+        </button>
+      ) : (
+        !visual && (
+          <kbd className="bar-kbd" aria-hidden="true">
+            /
+          </kbd>
+        )
+      )}
+      <input
+        ref={fileInput}
+        type="file"
+        accept={IMAGE_ACCEPT}
+        className="visually-hidden"
+        tabIndex={-1}
+        aria-label="Rechercher par image"
+        onChange={(event) => {
+          const chosen = event.target.files?.[0];
+          event.target.value = "";
+          if (chosen) void searchFile(chosen);
+        }}
+      />
+      <button
+        type="button"
+        className="explorer-camera"
+        title="Rechercher par image : choisissez ou déposez une photo"
+        disabled={uploading}
+        onClick={() => fileInput.current?.click()}
+      >
+        <Camera size={18} aria-hidden="true" />
+        <span className="visually-hidden">Rechercher par image</span>
+      </button>
+    </form>
+  );
+});
+
+/** One exclusion per corpus, with every field it lacks, or else why it was left out. */
+function mergeExclusions(list: Exclusion[]) {
+  const out = new Map<string, { fields: Set<string>; reason?: Exclusion["reason"] }>();
+  for (const e of list) {
+    const known = out.get(e.corpus_id);
+    out.set(e.corpus_id, { fields: new Set([...(known?.fields || []), ...e.fields]), reason: known?.reason ?? e.reason });
+  }
+  return [...out].map(([corpus_id, { fields, reason }]): Exclusion => ({
+    corpus_id,
+    fields: [...fields],
+    ...(reason && !fields.size ? { reason } : {}),
+  }));
+}

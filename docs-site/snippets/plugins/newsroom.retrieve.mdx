@@ -1,0 +1,514 @@
+{/* Generated from the plugin manifest and scripts/plugin_catalog.toml. Run make docs-site. */}
+
+export const plugin = {
+  "id": "newsroom.retrieve",
+  "version": "0.5.0",
+  "apiRange": ">=0.27.0 <0.28.0",
+  "contributions": [
+    "retrieval"
+  ],
+  "role": "Search",
+  "maturity": "experimental",
+  "needs": "Quivr search indexes, optional rerank endpoint",
+  "source": "https://github.com/The-Vibe-Company/quivr/tree/main/plugins/newsroom-retrieve",
+  "settings": [
+    {
+      "key": "abstention_logit_floor",
+      "type": "number",
+      "required": false
+    },
+    {
+      "key": "adaptive_cascade",
+      "type": "boolean",
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "asinh_scale",
+      "type": "number",
+      "required": false,
+      "default": 3.0
+    },
+    {
+      "key": "asinh_score_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.7
+    },
+    {
+      "key": "bm25_soft_and_min_aspects",
+      "type": "integer",
+      "required": false,
+      "default": 3
+    },
+    {
+      "key": "bm25_soft_and_ratio",
+      "type": "number",
+      "required": false,
+      "default": 0
+    },
+    {
+      "key": "cascade_dgap_threshold",
+      "type": "number",
+      "required": false,
+      "default": 2.25
+    },
+    {
+      "key": "cascade_jaccard_threshold",
+      "type": "number",
+      "required": false,
+      "default": 0.5
+    },
+    {
+      "key": "cascade_margin_threshold",
+      "type": "number",
+      "required": false,
+      "default": 0.15
+    },
+    {
+      "key": "cascade_medium_dgap_threshold",
+      "type": "number",
+      "required": false,
+      "default": 1.5
+    },
+    {
+      "key": "cascade_medium_jaccard_threshold",
+      "type": "number",
+      "required": false,
+      "default": 0.3
+    },
+    {
+      "key": "cascade_medium_margin_threshold",
+      "type": "number",
+      "required": false,
+      "default": 0.08
+    },
+    {
+      "key": "cascade_medium_max_doc_chars",
+      "type": "integer",
+      "required": false,
+      "default": 1000
+    },
+    {
+      "key": "cascade_medium_top_k",
+      "type": "integer",
+      "required": false,
+      "default": 20
+    },
+    {
+      "key": "clean_lexical_query",
+      "type": "boolean",
+      "required": false,
+      "default": true
+    },
+    {
+      "key": "date_alignment_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.06
+    },
+    {
+      "key": "dense_k",
+      "type": "integer",
+      "required": false,
+      "default": 100
+    },
+    {
+      "key": "dense_view_grouped",
+      "type": "boolean",
+      "required": false,
+      "default": true
+    },
+    {
+      "key": "dense_view_mode",
+      "type": "string",
+      "required": false,
+      "allowedValues": [
+        "none",
+        "question",
+        "subject",
+        "full_clean"
+      ],
+      "default": "question"
+    },
+    {
+      "key": "dense_view_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.16
+    },
+    {
+      "key": "dense_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.65
+    },
+    {
+      "key": "entity_gate_mode",
+      "type": "string",
+      "required": false,
+      "allowedValues": [
+        "single",
+        "multi"
+      ],
+      "default": "single"
+    },
+    {
+      "key": "entity_gate_proximity",
+      "type": "number",
+      "required": false,
+      "default": 0
+    },
+    {
+      "key": "entity_gate_strength",
+      "type": "number",
+      "required": false,
+      "default": 0
+    },
+    {
+      "key": "fallback_on_error",
+      "type": "boolean",
+      "required": false,
+      "default": true
+    },
+    {
+      "key": "fast_photo_full_frame_rrf",
+      "type": "boolean",
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "fusion",
+      "type": "string",
+      "required": false,
+      "allowedValues": [
+        "convex",
+        "dbsf",
+        "rrf",
+        "zscore",
+        "asinh_rrf"
+      ],
+      "default": "convex"
+    },
+    {
+      "key": "genre_phrases",
+      "type": "array",
+      "required": false,
+      "default": []
+    },
+    {
+      "key": "genre_prior_weight",
+      "type": "number",
+      "required": false,
+      "default": 0
+    },
+    {
+      "key": "include_lead",
+      "type": "boolean",
+      "required": false,
+      "default": true
+    },
+    {
+      "key": "lead_chars",
+      "type": "integer",
+      "required": false,
+      "default": 250
+    },
+    {
+      "key": "lexical_coverage_power",
+      "type": "number",
+      "required": false,
+      "default": 0
+    },
+    {
+      "key": "lexical_k",
+      "type": "integer",
+      "required": false,
+      "default": 60
+    },
+    {
+      "key": "lexical_view_mode",
+      "type": "string",
+      "required": false,
+      "allowedValues": [
+        "none",
+        "question",
+        "subject",
+        "full_clean"
+      ],
+      "default": "question"
+    },
+    {
+      "key": "lexical_view_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.1
+    },
+    {
+      "key": "lexical_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.35
+    },
+    {
+      "key": "metadata_overlap_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.08
+    },
+    {
+      "key": "near_dup_jaccard",
+      "type": "number",
+      "required": false,
+      "default": 0
+    },
+    {
+      "key": "passage_ratio_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.1
+    },
+    {
+      "key": "passage_support_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.12
+    },
+    {
+      "key": "photo_asinh_score_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.55
+    },
+    {
+      "key": "photo_rrf_k",
+      "type": "number",
+      "required": false,
+      "default": 20
+    },
+    {
+      "key": "recency_half_life_days",
+      "type": "number",
+      "required": false,
+      "default": 30
+    },
+    {
+      "key": "recency_weight",
+      "type": "number",
+      "required": false,
+      "default": 0
+    },
+    {
+      "key": "relevance_cutoff_conf",
+      "type": "number",
+      "required": false,
+      "default": 2
+    },
+    {
+      "key": "relevance_cutoff_fill",
+      "type": "boolean",
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "relevance_cutoff_min_keep",
+      "type": "integer",
+      "required": false,
+      "default": 3
+    },
+    {
+      "key": "relevance_fill_min_prefix",
+      "type": "integer",
+      "required": false,
+      "default": 0
+    },
+    {
+      "key": "relevance_floor",
+      "type": "number",
+      "required": false
+    },
+    {
+      "key": "rerank_band_end",
+      "type": "integer",
+      "required": false,
+      "default": 80
+    },
+    {
+      "key": "rerank_band_max_chars",
+      "type": "integer",
+      "required": false,
+      "default": 900
+    },
+    {
+      "key": "rerank_band_start",
+      "type": "integer",
+      "required": false,
+      "default": 30
+    },
+    {
+      "key": "rerank_band_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.85
+    },
+    {
+      "key": "rerank_confidence_gate_hi",
+      "type": "number",
+      "required": false,
+      "default": 2.2
+    },
+    {
+      "key": "rerank_confidence_gate_lo",
+      "type": "number",
+      "required": false,
+      "default": -2.2
+    },
+    {
+      "key": "rerank_depth_policy",
+      "type": "string",
+      "required": false,
+      "allowedValues": [
+        "fixed",
+        "map_safe",
+        "map_fast",
+        "joint_15_20"
+      ],
+      "default": "fixed"
+    },
+    {
+      "key": "rerank_endpoint",
+      "type": "string",
+      "required": false
+    },
+    {
+      "key": "rerank_instruction",
+      "type": "string",
+      "required": false,
+      "default": "Given a newsroom search query, judge whether the news article directly answers the query"
+    },
+    {
+      "key": "rerank_max_doc_chars",
+      "type": "integer",
+      "required": false,
+      "default": 2000
+    },
+    {
+      "key": "rerank_metadata_header",
+      "type": "boolean",
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "rerank_model",
+      "type": "string",
+      "required": false,
+      "requiredWhen": [
+        {
+          "key": "rerank_protocol",
+          "value": "cohere"
+        }
+      ]
+    },
+    {
+      "key": "rerank_parallel_requests",
+      "type": "integer",
+      "required": false,
+      "default": 2
+    },
+    {
+      "key": "rerank_protocol",
+      "type": "string",
+      "required": false,
+      "allowedValues": [
+        "tei",
+        "cohere"
+      ],
+      "default": "tei"
+    },
+    {
+      "key": "rerank_query_snippets",
+      "type": "boolean",
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "rerank_ranking",
+      "type": "string",
+      "required": false,
+      "allowedValues": [
+        "zscore",
+        "linear",
+        "rrf",
+        "rerank_only"
+      ],
+      "default": "zscore"
+    },
+    {
+      "key": "rerank_score_space",
+      "type": "string",
+      "required": false,
+      "allowedValues": [
+        "logit",
+        "prob"
+      ],
+      "default": "logit"
+    },
+    {
+      "key": "rerank_timeout_ms",
+      "type": "integer",
+      "required": false,
+      "default": 12000
+    },
+    {
+      "key": "rerank_top_k",
+      "type": "integer",
+      "required": false,
+      "default": 50
+    },
+    {
+      "key": "rerank_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.9
+    },
+    {
+      "key": "rrf_k",
+      "type": "number",
+      "required": false,
+      "default": 60
+    },
+    {
+      "key": "soft_abstention",
+      "type": "boolean",
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "tail_drop_gap",
+      "type": "number",
+      "required": false,
+      "default": 0
+    },
+    {
+      "key": "title_lead_weight",
+      "type": "number",
+      "required": false,
+      "default": 0.12
+    },
+    {
+      "key": "visual_query_prefix",
+      "type": "string",
+      "required": false,
+      "default": ""
+    },
+    {
+      "key": "visual_regions",
+      "type": "array",
+      "required": false
+    }
+  ],
+  "sources": [],
+  "secrets": [
+    "RERANKER_API_KEY"
+  ]
+};

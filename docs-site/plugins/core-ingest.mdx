@@ -1,0 +1,55 @@
+---
+title: "Legacy text ingestion"
+description: "Keep text searchable in deployments that still use the legacy text index."
+---
+
+import PluginHeader from "/snippets/PluginHeader.mdx"
+import { PluginSettings } from "/snippets/PluginSettings.jsx"
+import { plugin } from "/snippets/plugins/core.ingest.mdx"
+
+<PluginHeader plugin={plugin} />
+
+Legacy text ingestion turns passages into vectors for the existing index.
+
+<Frame>
+  <img className="block dark:hidden" src="/images/diagrams/core-ingest.png" alt="Legacy text ingestion turns passages into vectors so you can keep searching the legacy index by meaning." />
+  <img className="hidden dark:block" src="/images/diagrams/core-ingest-dark.png" alt="Legacy text ingestion turns passages into vectors so you can keep searching the legacy index by meaning." />
+</Frame>
+
+## What it does
+
+Legacy text ingestion (`core.ingest`) cuts text into passages and produces the vectors used to search an existing legacy index by meaning. Use [EmbeddingGemma 2](/plugins/multimodal-embed) when you build a new index.
+
+## Before you start
+
+Identify which collections still serve the legacy text index. Keep their current Text Embeddings Inference (TEI) service and matching tokenizer available while you migrate.
+
+## Enable it
+
+Railway retains the legacy pin by default. It uses `TEI_URL` for the service address. With EmbeddingGemma 2 selected, set `QUIVR_DEMO_CORE_INGEST=0` on the Railway `api`, `worker` and `worker-bulk` services to remove the old pin. Wait until the old index has stopped serving and work using the old plugin has finished.
+
+## Use it
+
+### Keep searches working during a rebuild
+
+1. Save several meaning-based queries and expected results for each collection that uses the legacy index.
+2. [Fill and switch to EmbeddingGemma 2](/operate/vector-model#fill-and-promote-another-plugin) while the old plugin and its service stay reachable.
+3. Repeat the queries with `mode: semantic`. Use [the switch procedure’s checks](/operate/vector-model#backfill-check-it-worked) to verify that every affected collection serves the new index before removing the old pin and shutting down its service.
+
+## Settings
+
+<PluginSettings plugin={plugin} />
+
+Keep `tei_url` and the tokenizer paths pointed at the existing service and tokenizer. A larger `batch_size` sends more passages together and can make queries wait behind document work.
+
+## What it produces
+
+It breaks title and body text into passages. For a legacy vector index, it also turns those passages and later text queries into vectors the index can compare.
+
+## Limits and troubleshooting
+
+If meaning-based searches fail during migration, check which index the collection serves and whether its embedding service is reachable. [Hybrid search](/guides/search#choose-a-mode) can return keyword matches in cases where vectors are unavailable.
+
+## Related plugins
+
+[EmbeddingGemma 2](/plugins/multimodal-embed) is the default on Single Machine and the replacement for new indexes. [Core search](/plugins/core-retrieve) ranks results.

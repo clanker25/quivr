@@ -1,0 +1,123 @@
+---
+title: "Connect an AI agent"
+description: "Let an agent search your Quivr documents and cite the passages it finds."
+keywords: ["MCP", "quivr mcp", "AI agent", "Claude", "Cursor"]
+---
+
+Give your AI agent access to Quivr so it can answer your question with a verifiable quote.
+
+The agent searches with your API key and can cite an exact passage from the results.
+
+<Frame>
+  <img className="block dark:hidden" src="/images/diagrams/guide-ai-agents.png" alt="Flow diagram showing how an agent searches Quivr with your key and quotes a passage in its answer." />
+  <img className="hidden dark:block" src="/images/diagrams/guide-ai-agents-dark.png" alt="Flow diagram showing how an agent searches Quivr with your key and quotes a passage in its answer." />
+</Frame>
+
+## Prerequisites
+
+- A client that supports local MCP (Model Context Protocol) servers. MCP is how the agent calls Quivr's tools.
+- The `quivr` command and `jq`. Check them with `command -v quivr jq`. If you ran `make dev` from a checkout, use the absolute path to `.scratch/bin/quivr` from that checkout.
+- [A running Quivr](/get-started/launch-quivr) with some searchable documents. To try the ferry example with an empty deployment, [add the article](/guides/add-content#send-an-article-with-a-title) with a setup key that has `corpora:write`, `content:write` and `content:read` with access to all collections. If you follow the file upload example instead, also grant `blobs:write` to the setup key.
+- A Quivr address and an API key with `corpora:read`, `content:read` and `search:query` for the collections you want the agent to reach. Grant `content:write` as well if you want it to add text. For the local stack, `eval "$(make -s env)"` sets `QUIVR_API_URL` and `QUIVR_API_KEY`.
+
+If you use a hosted or released deployment and need the CLI on your machine, check out the source tag for that release. With the Go version in `go.mod`, build it from the checkout root.
+
+```bash
+go install ./cmd/quivr
+```
+
+Use the executable in `go env GOBIN`, or in the `bin` directory under `go env GOPATH` if `GOBIN` is empty. Put that directory on your path or use the absolute executable path in your client.
+
+## Ask for a cited answer
+
+<Steps>
+<Step title="Add Quivr to your client">
+
+Use the `read` profile to give the agent `list_corpora`, `search` and `read_record`. Add the `quivr` entry to your client's `mcpServers` configuration. Replace the two environment values and use the full path to `quivr` if the client cannot find it.
+
+- In Claude Desktop, go to **Settings**, then **Developer** and **Edit Config** to open `claude_desktop_config.json`. [Local MCP server setup](https://modelcontextprotocol.io/docs/develop/connect-local-servers)
+- In Cursor, use your personal `~/.cursor/mcp.json` for this configuration with an API key. [Cursor MCP configuration](https://cursor.com/docs/mcp#configuration-locations)
+
+```json
+{
+  "mcpServers": {
+    "quivr": {
+      "command": "quivr",
+      "args": ["mcp", "--profile", "read"],
+      "env": {
+        "QUIVR_API_URL": "<your Quivr address>",
+        "QUIVR_API_KEY": "<your API key>"
+      }
+    }
+  }
+}
+```
+
+Reload the client's MCP servers after saving the entry. The client starts `quivr mcp` and hands it tool calls. Quivr checks the API key on each request.
+
+</Step>
+<Step title="Check the local command">
+
+This lists the tools `quivr mcp` offers, without an agent and without contacting Quivr. Run it in the shell where `QUIVR_API_URL` and `QUIVR_API_KEY` are set:
+
+```bash
+{
+  jq -nc '{jsonrpc: "2.0", id: 1, method: "initialize", params: {protocolVersion: "2025-06-18",
+    capabilities: {}, clientInfo: {name: "check", version: "0"}}}'
+  jq -nc '{jsonrpc: "2.0", method: "notifications/initialized"}'
+  jq -nc '{jsonrpc: "2.0", id: 2, method: "tools/list"}'
+} | quivr mcp --profile read | jq -r 'select(.id == 2) | .result.tools[].name'
+```
+
+```text
+list_corpora
+read_record
+search
+```
+
+With `--profile ingest`, the list also has `ingest_text` and `read_receipt`.
+
+</Step>
+<Step title="Ask the agent to quote a passage">
+
+Example prompt for a collection containing a ferry timetable.
+
+```text
+List the Quivr collections you can search. Search them for "ferry" using
+lexical mode. Quote one passage and cite its record ID, version ID, part
+key and excerpt offsets. Read that version if you need more context.
+```
+
+The agent uses `list_corpora` to find the collection IDs and `search` to look for the passage. `read_record` lets it fetch a document and the version named in the hit. The exact answer depends on your documents and agent.
+
+</Step>
+</Steps>
+
+## What happened
+
+Quivr used your deployment’s retrieval plugin, such as [Core search](/plugins/core-retrieve), to find hits. Each hit carries the exact excerpt text and its source. A document is a Record, and a Version identifies the text at a particular revision. To check a citation, use `read_record` with the hit's `record_id` and `version_id`. In `version.manifest.parts`, find the text piece whose `key` matches `part_key`. The excerpt's offsets count Unicode code points, including `start` and excluding `end`.
+
+If tools do not appear, check the command path and reload the client. If Quivr returns `forbidden`, check the API key's permissions and collection grants. The profile limits the tool list. The key controls what each tool can access.
+
+## Add text from the agent
+
+Change `read` to `ingest` in the client's `args` list, use a key with `content:write`, and reload the server to expose `ingest_text` and `read_receipt` as well as the read tools. In this example prompt, replace Harbour news with the name of a collection your key can write to.
+
+```text
+In the Harbour news collection, save "The last ferry departs at nine."
+Use record key ferry-last-departure and leave the namespace at its default.
+Check the receipt until the text is searchable or you can report why it failed.
+```
+
+`ingest_text` takes `corpus_id`, `record_key` and `text`, and defaults the source label to `mcp`. Use `read_receipt` with the receipt ID until `availability.searchable` is true. Stop and check the diagnostics if processing is blocked, the text is quarantined or the receipt reports a conflict. If `availability.state` is `retrieval_ready` and `availability.is_current` is false, stop and report that this Version is no longer current.
+
+Retrying a call with the same text and key normally returns the same receipt. For an intentional correction, keep the collection, source label and Record Key, and use a fresh `idempotency_key` for the new text. See the [MCP reference](/reference/mcp) for exact replay rules.
+
+## Disconnect the agent
+
+Remove the entry from the client and reload its servers. The documents it added stay in Quivr. To remove one from search, [withdraw it](/guides/add-content#withdraw-an-article).
+
+## Next
+
+- [Search](/guides/search) with the modes and filters available to your installation.
+- [MCP reference](/reference/mcp) for each tool's arguments and output.

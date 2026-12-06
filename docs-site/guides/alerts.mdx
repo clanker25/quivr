@@ -1,0 +1,291 @@
+---
+title: "Get alerts"
+description: "Save a query, try it on existing content, and receive notices about new matches."
+---
+
+Set up an alert to find out when a new article matches a query you saved.
+
+The alert checks new articles and lets you read the evidence for each match.
+
+<Frame>
+  <img className="block dark:hidden" src="/images/diagrams/guide-alerts.png" alt="Flow diagram showing how a saved alert finds a match after a new article is ready." />
+  <img className="hidden dark:block" src="/images/diagrams/guide-alerts-dark.png" alt="Flow diagram showing how a saved alert finds a match after a new article is ready." />
+</Frame>
+
+## Prerequisites
+
+- [A running Quivr](/get-started/launch-quivr) with the [Alerts plugin](/plugins/alerts) pinned. The example uses version `0.4.0`, the pin in the local verification stack.
+- `QUIVR_API_URL` and `QUIVR_API_KEY`, with `monitoring:read`, `monitoring:write` and `content:read` on the collection. The example also needs `corpora:write` and `content:write` with access to all collections.
+- `QUIVR_DESTINATION`, the ID of a [webhook destination](/reference/configuration#webhook-destinations) configured by the operator. For the local stack, run `eval "$(make -s env)"` to set all three variables.
+- Bash, `curl` and `jq`. Run `command -v curl jq` to check the tools.
+
+## Keyword alerts
+
+<Steps>
+<Step title="Save what to watch">
+
+Create the Port news collection and export its ID.
+
+{/* runnable */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/corpora" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  -H "Content-Type: application/json" -d '{"name": "Port news", "idempotency_key": "guide-keyword-alerts"}' | jq '{corpus_id}'
+```
+
+{/* output */}
+```json
+{"corpus_id": "{{CORPUS_ID}}"}
+```
+
+```bash
+export CORPUS_ID='<the corpus_id above>'
+```
+
+A Saved Query holds the collection and the rule. This rule requires the phrase “harbour strike” and either “ferry” or “port”, and excludes “football”. Export both IDs from the response.
+
+{/* runnable */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/saved-queries" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  -H "Content-Type: application/json" -d @- <<EOF | jq '{saved_query_id, version_id: .current_version.version_id}'
+{
+  "idempotency_key": "harbour-strikes", "name": "Harbour strikes",
+  "definition": {
+    "corpus_ids": ["$CORPUS_ID"], "retrieval_profile": "default", "temporal_policy": "from_activation",
+    "expression": {"kind": "keywords", "match": {"all": [
+      {"term": "harbour strike"}, {"any": [{"term": "ferry"}, {"term": "port"}]}, {"not": {"term": "football"}}]}}
+  }
+}
+EOF
+```
+
+{/* output */}
+```json
+{"saved_query_id": "{{SAVED_QUERY_ID}}", "version_id": "{{SAVED_QUERY_VERSION_ID}}"}
+```
+
+```bash
+export SAVED_QUERY_ID='<the saved_query_id above>' SAVED_QUERY_VERSION_ID='<the version_id above>'
+```
+
+</Step>
+<Step title="Turn on the alert">
+
+A Subscription runs a Saved Query Version using an evaluator, here the Alerts plugin. It also points to the delivery destination. An optional `owner` lets your application route alerts to the right user. Export the Subscription ID.
+
+{/* runnable */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/subscriptions" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  -H "Content-Type: application/json" -d @- <<EOF | jq '{subscription_id, owner}'
+{
+  "idempotency_key": "harbour-strikes-user-123", "name": "Harbour strikes",
+  "saved_query_id": "$SAVED_QUERY_ID", "saved_query_version_id": "$SAVED_QUERY_VERSION_ID",
+  "evaluator": {"plugin_id": "alerts", "version": "0.4.0", "configuration": {}},
+  "destination_id": "$QUIVR_DESTINATION",
+  "owner": "user-123"
+}
+EOF
+```
+
+{/* output */}
+```json
+{"subscription_id": "{{SUBSCRIPTION_ID}}", "owner": "user-123"}
+```
+
+```bash
+export SUBSCRIPTION_ID='<the subscription_id above>'
+```
+
+</Step>
+<Step title="Read what matched">
+
+Add a matching article after the alert starts.
+
+{/* runnable */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/records" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  -H "Content-Type: application/json" -d @- <<EOF | jq '{receipt_id}'
+{
+  "idempotency_key": "guide-alerts-strike",
+  "source": {"corpus_id": "$CORPUS_ID", "namespace": "wire", "record_key": "strike-2026-10-03"},
+  "content": {"kind": "manifest", "parts": [
+    {"key": "title", "role": "title", "content": {"kind": "text", "text": "Harbour strike halts the ferry"}},
+    {"key": "body", "role": "body", "content": {"kind": "text", "text": "The harbour strike stopped every ferry to the island on Friday."}}
+  ]}
+}
+EOF
+```
+
+{/* output */}
+```json
+{"receipt_id": "..."}
+```
+
+Read the Matches for the Subscription. Repeat until the Match appears. Its evidence names the terms and the article's Parts, here the title and body.
+
+{/* runnable retry */}
+```bash
+curl -s "$QUIVR_API_URL/v0/matches?subscription_id=$SUBSCRIPTION_ID" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  | jq '{items: [.items[] | {owner, explanation: .evidence.explanation, part_keys: .evidence.part_keys}]}'
+```
+
+{/* output */}
+```json
+{"items": [{"owner": "user-123", "explanation": "Matched \"harbour strike\" in title, body; \"ferry\" in title, body.", "part_keys": ["title", "body"]}]}
+```
+
+</Step>
+<Step title="Preview the rule on existing articles">
+
+Try the same rule against the article you just added. A preview judges recent Versions and returns evidence. It creates no Match and sends no webhook. Use it before creating a Subscription when you already have sample articles.
+
+{/* runnable */}
+```bash
+curl -fsS -X POST "$QUIVR_API_URL/v0/subscription-previews" \
+  -H "Authorization: Bearer $QUIVR_API_KEY" -H "Content-Type: application/json" \
+  -d @- <<EOF | jq '{matched, complete, not_ready, evidence: [.matches[].evidence.part_keys]}'
+{
+  "saved_query_id": "$SAVED_QUERY_ID",
+  "saved_query_version_id": "$SAVED_QUERY_VERSION_ID",
+  "evaluator": {"plugin_id": "alerts", "version": "0.4.0", "configuration": {}},
+  "limit": 10
+}
+EOF
+```
+
+{/* output */}
+```json
+{"matched": 1, "complete": true, "not_ready": 0, "evidence": [["title", "body"]]}
+```
+
+If `complete` is false, the preview ran out of time. Reduce the limit or narrow the time window. If `not_ready` is positive, some Versions lack data the evaluator needs.
+
+</Step>
+</Steps>
+
+## What happened
+
+Quivr evaluated the article once it was ready. The Subscription's `from_activation` rule covers articles that become ready after activation. A Match records why the article qualified. A `match.created` webhook carries a reference to that Match. Fetch `GET /v0/matches/{match_id}` for the evidence.
+
+## Receive the webhook
+
+<span id="delivery" />
+
+Verify the signature on the raw request body before parsing JSON. The `webhook-signature` header carries one or more space-separated signatures. Each `v1` signature is base64 HMAC-SHA256 over the webhook ID, timestamp and raw body joined by dots. Use the destination's `whsec_` secret. The sample accepts timestamps within five minutes of your receiver's clock.
+
+For example, this verifier uses Python's standard library.
+
+```python
+import base64, binascii, hashlib, hmac, time
+
+def verify(secret: str, headers: dict, body: bytes, tolerance: int = 300) -> bool:
+    try:
+        key = base64.b64decode(secret.removeprefix("whsec_"), validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    msg_id = headers.get("webhook-id", "")
+    ts = headers.get("webhook-timestamp", "")
+    if not msg_id or not (ts.isascii() and ts.isdigit()):
+        return False
+    try:
+        if abs(time.time() - int(ts)) > tolerance:
+            return False
+    except (ValueError, OverflowError):
+        return False
+    signed = f"{msg_id}.{ts}.".encode() + body
+    expected = hmac.new(key, signed, hashlib.sha256).digest()
+    for token in headers.get("webhook-signature", "").split():
+        version, _, value = token.partition(",")
+        if version != "v1" or not value.isascii():
+            continue
+        try:
+            candidate = base64.b64decode(value, validate=True)
+        except binascii.Error:
+            continue
+        if hmac.compare_digest(candidate, expected):
+            return True
+    return False
+```
+
+<Accordion title="Run a local receiver">
+
+Save the verifier and this example in `receiver.py` with the verifier first. Set `QUIVR_WEBHOOK_SECRET` to the destination secret, then run `python3 receiver.py` with Python 3.9 or newer. The server listens on loopback. To receive Quivr traffic, expose it through the destination your operator configured. Deployments reject loopback and private destinations by default.
+
+The receiver caps the request body at 1 MiB and deduplicates in memory for this demonstration.
+
+```python
+import json, os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+# Paste the verify function from above here.
+
+SECRET = os.environ["QUIVR_WEBHOOK_SECRET"]  # the destination's whsec_ secret
+handled = set()
+
+
+class Receiver(BaseHTTPRequestHandler):
+    def do_POST(self):
+        length = self.headers.get("Content-Length", "")
+        try:
+            if not (length.isascii() and length.isdigit()):
+                raise ValueError("invalid Content-Length")
+            size = int(length)
+        except ValueError:
+            self.send_error(400)
+            return
+        if size > 1_048_576:
+            self.send_error(413)
+            return
+        body = self.rfile.read(size)
+        headers = {name.lower(): value for name, value in self.headers.items()}
+        if not verify(SECRET, headers, body):
+            self.send_response(401)
+            self.end_headers()
+            return
+        event_id = headers["webhook-id"]
+        if event_id not in handled:
+            event = json.loads(body)
+            print(event["type"], event["references"]["match_id"])  # your own handling
+            handled.add(event_id)
+        self.send_response(204)
+        self.end_headers()
+
+
+HTTPServer(("127.0.0.1", 8787), Receiver).serve_forever()
+```
+
+</Accordion>
+
+Answer with a 2xx status to acknowledge delivery. Quivr retries connection failures, timeouts, `408`, `429` and `5xx` responses within its retry window, 24 hours by default. Deduplicate by `webhook-id` in durable storage. If a response disappears in transit, Quivr can send the same event again.
+
+## Corrections and withdrawals
+
+A correction that still matches can produce a new Match and a `match.corrected` notice. A correction that stops matching or a withdrawal produces a notice whose `match_id` refers to the earlier Match. If you miss deliveries, list Matches to recover first matches and matching corrections. [Follow changes](/guides/follow-changes) from a saved cursor to recover notices still in retention.
+
+## Change or stop an alert
+
+To change the rule, add a Saved Query Version and point a new Subscription Version at it. Pause or resume with the Subscription's `disable` or `enable` action. To clean up, send `POST /v0/subscriptions/{subscription_id}/delete` with an `idempotency_key`. Deletion is permanent and earlier Matches stay readable. Replaying the original create requests with the same keys returns their original results.
+
+## Meaning alerts
+
+### Use the local meaning check
+
+With the `alerts` plugin, a Saved Query expression like this compares your description with the article's [EmbeddingGemma 2](/plugins/multimodal-embed) vectors. For example:
+
+```json
+{
+  "kind": "meaning",
+  "meaning_check": "vectors",
+  "description": "Labour strikes at ports and harbours"
+}
+```
+
+Set a similarity threshold between 0.2 and 0.95 in `evaluator.configuration.threshold` or ask your operator to set one for the collection's vector space. Tune it with previews. If you're waiting for the article's vectors, the rule returns not ready and Quivr checks again when they arrive.
+
+### Use the external classifier
+
+The Alerts plugin can use Jev when your operator configures a TypeSafe API key. For example, use `{"kind": "described", "description": "Labour strikes at ports and harbours"}` for the Saved Query expression. This sends article text and mapped metadata to TypeSafe. See [Alerts](/plugins/alerts) for the provider settings.
+
+## Next
+
+- [Follow changes](/guides/follow-changes) to consume alert notices alongside document changes.
+- [Look up the alert API](/reference/api) for preview, Subscription, Match and delivery fields.

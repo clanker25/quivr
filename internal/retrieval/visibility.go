@@ -1,0 +1,143 @@
+package retrieval
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/The-Vibe-Company/quivr/internal/content"
+	"github.com/The-Vibe-Company/quivr/internal/corpus"
+	"github.com/The-Vibe-Company/quivr/internal/plugins"
+	"github.com/The-Vibe-Company/quivr/internal/visibility"
+)
+
+func visibilityCandidate(h content.Hydrated, q Request) content.Candidate {
+	return content.Candidate{
+		SegmentID: h.Segment.ID, GenerationID: h.GenerationID,
+		EvaluationPlugin: q.EvaluationPlugin, EvaluationSpace: q.Space,
+	}
+}
+
+// Recheck the transcript before it can be sent again in a later plugin round.
+func (sv *server) recheckServed(ctx context.Context, q Request, served []plugins.ServedRequest) (bool, error) {
+	if len(served) == 0 {
+		return true, nil
+	}
+	start := time.Now()
+	defer func() { sv.timing.Hydration += time.Since(start) }()
+	sv.mu.Lock()
+	candidates := make([]content.Candidate, 0, len(sv.hydrated))
+	seen := make(map[string]bool, len(sv.hydrated))
+	for _, batch := range served {
+		for _, candidate := range batch.Candidates {
+			if !seen[candidate.SegmentID] {
+				seen[candidate.SegmentID] = true
+				candidates = append(candidates, visibilityCandidate(sv.hydrated[candidate.SegmentID].Hydrated, q))
+			}
+		}
+	}
+	sv.mu.Unlock()
+	allowed, err := sv.s.Content.RecheckHydration(ctx, sv.scope, candidates)
+	if err != nil {
+		return false, ErrUnavailable
+	}
+	for i := range candidates {
+		if !allowed[i] {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// checkedCandidates is the successful post-rank fence for this request and
+// scope. The caller passes it directly to signing before any external work.
+type checkedCandidates map[content.Candidate]struct{}
+
+// A ranker can derive scores and explanations from any candidate it received,
+// including one served by a composed profile. A revoked input invalidates the
+// whole ranking, even if the ranker left that candidate out of its final hits.
+func (s Service) recheckResult(ctx context.Context, scope corpus.Scope, seen map[content.Candidate]struct{}, result *Result) (checkedCandidates, error) {
+	start := time.Now()
+	candidates := make([]content.Candidate, 0, len(seen))
+	for c := range seen {
+		candidates = append(candidates, c)
+	}
+	allowed, err := s.Content.RecheckHydration(ctx, scope, candidates)
+	if err != nil {
+		return nil, err
+	}
+	for i := range candidates {
+		if !allowed[i] {
+			result.Hits = result.Hits[:0]
+			seen = nil
+			break
+		}
+	}
+	if result.Usage != nil {
+		elapsed := time.Since(start)
+		result.Usage.Elapsed += elapsed
+		result.Usage.Phases.Hydration += elapsed
+		result.Usage.OverObjective = result.Usage.Elapsed > result.Usage.Objective
+	}
+	return seen, nil
+}
+
+// VisibilityProjection supplies the resolver used by the projection for
+// delegated searches.
+type VisibilityProjection interface {
+	VisibilityResolver() visibility.Resolver
+}
+
+type roundVisibilityKey struct{}
+
+type roundVisibilityScope struct {
+	projection VisibilityProjection
+	org        string
+}
+
+type roundVisibility struct {
+	mu     sync.Mutex
+	checks map[roundVisibilityScope]map[string]int64
+}
+
+// DeferRoundVisibility registers the revisions used by an index operation.
+// When it returns true the engine fences the whole candidate wave before
+// hydration. A single search outside a wave checks its own results.
+// The projection must have a comparable identity, such as a store pointer.
+func DeferRoundVisibility(ctx context.Context, projection VisibilityProjection, org string, revisions map[string]int64) bool {
+	round, _ := ctx.Value(roundVisibilityKey{}).(*roundVisibility)
+	if round == nil {
+		return false
+	}
+	round.mu.Lock()
+	defer round.mu.Unlock()
+	scope := roundVisibilityScope{projection, org}
+	merged := round.checks[scope]
+	if merged == nil {
+		merged = make(map[string]int64, len(revisions))
+		round.checks[scope] = merged
+	}
+	for corpusID, revision := range revisions {
+		// Visibility revisions advance monotonically. If two legs used
+		// different revisions, testing the older one invalidates the wave.
+		if old, ok := merged[corpusID]; !ok || revision > old {
+			merged[corpusID] = revision
+		}
+	}
+	return true
+}
+
+func (r *roundVisibility) current(ctx context.Context) (bool, error) {
+	for scope, revisions := range r.checks {
+		var current bool
+		err := guard(ctx, "projection.visibility_current", func() error {
+			var err error
+			current, err = scope.projection.VisibilityResolver().Current(ctx, scope.org, revisions)
+			return err
+		})
+		if err != nil || !current {
+			return current, err
+		}
+	}
+	return true, nil
+}

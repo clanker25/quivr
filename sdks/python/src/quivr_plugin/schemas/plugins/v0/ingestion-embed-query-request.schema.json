@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ingestion embed_query request, v0",
+  "description": "POST /v0/contributions/ingestion/embed_query, since Plugin API 0.6. Encode one query into one of the plugin's spaces, so a query vector always comes from the model that produced the document vectors.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "invocation_id",
+    "contribution",
+    "organization_id",
+    "configuration",
+    "space",
+    "query"
+  ],
+  "properties": {
+    "invocation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unique per attempt; correlate logs with it."
+    },
+    "contribution": {
+      "const": "ingestion"
+    },
+    "organization_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "configuration": {
+      "type": "object",
+      "description": "The validated plugin (installer) configuration."
+    },
+    "space": {
+      "$ref": "plugin-manifest.schema.json#/$defs/SpaceId"
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "modality"
+      ],
+      "properties": {
+        "modality": {
+          "enum": [
+            "text",
+            "image"
+          ],
+          "description": "One of the space's query_modalities. Plugin API 0.6 knows text; Plugin API 0.23 adds image, sent only to a space that declares it."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768,
+          "description": "text queries: the query, trimmed, with line breaks normalized to LF."
+        },
+        "blob": {
+          "$ref": "normalizer-request.schema.json#/properties/input",
+          "description": "image queries, since Plugin API 0.23: the verified query Blob of the caller's Organization with a short-lived read reference; its bytes are never inline."
+        },
+        "target_modalities": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "plugin-manifest.schema.json#/$defs/SegmentModality"
+          },
+          "description": "Since Plugin API 0.24, text queries only, and only to a plugin whose range admits only 0.24 or later. The segment modalities the query vector will rank, when the candidate request filters on modalities; a plugin may encode a query for image segments differently from one for text. Absent, the query targets every modality."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "modality": {
+                "const": "text"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "text"
+            ],
+            "not": {
+              "required": [
+                "blob"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "modality": {
+                "const": "image"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "blob"
+            ],
+            "not": {
+              "required": [
+                "text"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "modality": {
+                "const": "image"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "target_modalities"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

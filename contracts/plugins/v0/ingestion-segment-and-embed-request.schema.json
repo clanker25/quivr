@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ingestion segment_and_embed request, v0",
+  "description": "POST /v0/contributions/ingestion/segment_and_embed, since Plugin API 0.6. One Record Version's text Parts and the enabled vector spaces to embed each segment in.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "invocation_id",
+    "idempotency_key",
+    "contribution",
+    "organization_id",
+    "configuration",
+    "version",
+    "parts",
+    "spaces"
+  ],
+  "properties": {
+    "invocation_id": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 128,
+      "description": "Unique per attempt; correlate logs with it."
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Opaque, stable across retries of the same logical invocation. The same key must yield the same segments, vectors, lexical text and provenance."
+    },
+    "contribution": {
+      "const": "ingestion"
+    },
+    "organization_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "configuration": {
+      "type": "object",
+      "description": "The validated plugin (installer) configuration."
+    },
+    "version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "corpus_id",
+        "record_id",
+        "record_version_id"
+      ],
+      "description": "The Record Version being ingested. Informational: the answer must depend only on the Parts, the language, the spaces and the configuration.",
+      "properties": {
+        "corpus_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "record_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "record_version_id": {
+          "type": "string",
+          "minLength": 2
+        }
+      }
+    },
+    "language": {
+      "type": "string",
+      "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$",
+      "description": "BCP 47 language hint, when the core knows one."
+    },
+    "parts": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 128,
+      "description": "The Version's canonical text Parts, in Manifest order, with unique keys. Segment offsets address these texts.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "role",
+          "text"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "blob_parts": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 512,
+      "description": "Since Plugin API 0.20. The Version's verified Blob Parts (for example images) with read references; bodies are never inline.",
+      "items": {
+        "$ref": "#/$defs/IngestionBlobPart"
+      }
+    },
+    "spaces": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 8,
+      "uniqueItems": false,
+      "items": {
+        "$ref": "plugin-manifest.schema.json#/$defs/SpaceId"
+      },
+      "description": "The declared spaces to embed, among those this deployment enables. Every segment carries exactly one vector for each of them. Empty (since Plugin API 0.8) asks for the segments only, without vectors: the core segments a Version first and embeds it later, and the segments must then be the same."
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "max_segments"
+      ],
+      "description": "Since Plugin API 0.18. Bounded ingestion of exactly one source window. Offsets remain in that request Part. The host durably records each negotiated page before requesting the next.",
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Unicode code-point offset into the request Part at which this bounded page begins."
+        },
+        "max_segments": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2048,
+          "description": "Upper bound on the number of segments returned in this page; remaining source continues in later pages."
+        }
+      }
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "parts": {
+          "minItems": 1
+        }
+      },
+      "required": [
+        "parts"
+      ]
+    },
+    {
+      "properties": {
+        "blob_parts": {
+          "minItems": 1
+        }
+      },
+      "required": [
+        "blob_parts"
+      ]
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "page"
+        ]
+      },
+      "then": {
+        "properties": {
+          "parts": {
+            "minItems": 0,
+            "maxItems": 1
+          },
+          "blob_parts": {
+            "maxItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "IngestionBlobPart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "role",
+        "blob_id",
+        "media_type",
+        "size_bytes",
+        "sha256",
+        "reference"
+      ],
+      "description": "One verified Blob Part passed to a multimodal ingestion plugin by reference. Since Plugin API 0.23, when the Version has an engine-stored rendition of the Part (its thumbnail, or its preview when it has no thumbnail), media_type, size_bytes, sha256 and reference describe that rendition instead of the original. The engine verifies a rendition's bytes, media type and dimensions but not its orientation, so do not assume it is upright. blob_id still names the original Blob.",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": "string",
+          "minLength": 1
+        },
+        "blob_id": {
+          "type": "string",
+          "minLength": 2
+        },
+        "media_type": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+          "maxLength": 255
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "reference": {
+          "$ref": "normalizer-request.schema.json#/properties/input/properties/reference"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Since Plugin API 0.23. Intrinsic pixel width of an image Blob Part as stored, before any EXIF rotation, when the engine knows it; sent with height."
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 65535,
+          "description": "Since Plugin API 0.23. Intrinsic pixel height of an image Blob Part as stored, before any EXIF rotation, when the engine knows it; sent with width."
+        }
+      },
+      "dependentRequired": {
+        "width": [
+          "height"
+        ],
+        "height": [
+          "width"
+        ]
+      }
+    }
+  }
+}

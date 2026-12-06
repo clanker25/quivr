@@ -1,0 +1,192 @@
+---
+title: "Upgrade or reset Quivr"
+sidebarTitle: "Upgrade and reset"
+description: "Back up an installation, upgrade it safely, or clear a dedicated environment."
+keywords: ["upgrade", "rollback", "backup", "reset"]
+---
+
+Back up Quivr before upgrading and keep the previous configuration and plugin pins available until you've checked the new release. Reset is for environments whose contents you intend to erase.
+
+## Prerequisites
+
+Read the new release notes for compatibility, required backfills and any deferred migrations. Keep both releases, their configuration and their plugin images available. An in-place upgrade needs a supported starting version. For an unsupported version, bring up a fresh installation and import the original content.
+
+## Back up the installation
+
+Take a coordinated backup of PostgreSQL, object storage, the search index and the configuration, including secrets. Back up Temporal persistence as part of the same recovery point. Protect the backup and test restoring it before starting the upgrade.
+
+For the single-machine bundle, stop all services with `docker compose --profile demo stop` before taking host snapshots. Save the four named volumes (PostgreSQL, SeaweedFS, Weaviate and model cache) and keep `.env`, `compose.yaml` and `release.json` together. For a SQLite-backed Temporal bundle, also snapshot its `<project>-temporal-data` volume if present. Only Temporal's new PostgreSQL databases start fresh. The existing Quivr database stays on the persistent PostgreSQL volume. Restore backups under the original project and volume names.
+
+## Upgrade a Compose bundle
+
+Schedule downtime and drain active work before upgrading the bundle. The installer stops the API, worker and demo in place. If you are moving from a bundle that used SQLite for Temporal, the PostgreSQL-backed version creates new Temporal databases.
+
+Verify the new bundle's image digests. Use the new bundle's installer with the path to the existing installation and the new release manifest. For example:
+
+```sh
+python3 /path/to/new-bundle/setup.py upgrade \
+  --directory /path/to/installation \
+  --release /path/to/new-bundle/release.json
+```
+
+The installer keeps the existing project settings, recreates the migrator and starts the stack. From the installation directory, run `docker compose --profile demo up -d` if you use the demo.
+
+## Roll the API and workers
+
+Use this sequence for a deployment that can run overlapping instances. A rolling upgrade requires version and plugin compatibility throughout the overlap.
+
+1. Run the new migrator with `QUIVR_CONFIG=/path/to/new-config.json quivr migrate`, substituting the new deployment JSON path. It applies additive changes and prepares shared dependencies. If it times out on a database lock, let the conflicting work finish before retrying.
+2. Start the new workers. Wait for readiness. If the release notes identify work the new workers cannot resume, let the previous workers finish it. Then send SIGTERM to the previous workers and wait for them to drain and exit.
+3. Start the new API instances. Send traffic to each once its private `/readyz` returns HTTP 204, then drain the previous instances. A 204 can arrive while performance indexes are still building. If you need those indexes at handover, wait for `X-Quivr-Index-Setup: ready` before routing traffic.
+
+### Drain legacy ingestion before retiring workers
+
+If the installation still has legacy Temporal work, keep a compatible worker serving both the `live` and `bulk` queues. This worker also polls `quivr-content-v0`. Keep it running until every active history on that legacy queue finishes. Before retiring the last compatible worker, also confirm that PostgreSQL has no rows with `legacy_workflow = true` in `ingestion_outbox` or `ingestion_batches`. Check the queue and tables on the old deployment before applying the contract migration that drops those columns. For supported starting versions, see [Versions and compatibility](/reference/compatibility#upgrading).
+
+## Check it worked
+
+Check the API and worker [readiness probes](/operate/deploy#check-that-it-is-ready), ingest a document, and confirm it appears in search. With the new deployment file selected in `QUIVR_CONFIG`, run `quivr storage status` to check the PostgreSQL schema. Use the [index setup diagnostics](#diagnose-migration-and-index-setup) if the schema or indexes are still pending.
+
+### Diagnose migration and index setup
+
+- `migration_busy` means another migrator held the lock. Let it finish before rerunning the new migrator.
+- Read `X-Quivr-Index-Setup` on the private `/readyz` response. `ready` means the process verified the expected indexes. Keep an API or worker running while setup is pending or retrying. The header reports index progress separately from HTTP readiness.
+- For `index_setup_busy` or `index_setup_failed`, check the structured setup logs. The live process retries and can repair matching invalid indexes. For `index_definition_conflict`, inspect the conflicting object in PostgreSQL and have the DBA rename it before retrying.
+- If the hot queue's attempt primary key bloats, a DBA can run `REINDEX INDEX CONCURRENTLY queue_document_attempts_pkey` outside a transaction. Allow temporary disk space for the replacement index.
+
+If a build repeatedly exceeds the 30-minute setup budget, drain and stop API and worker processes to pause automatic maintenance. In PostgreSQL, inspect the affected index's `indisvalid` flag and `pg_get_indexdef` output. Drop a matching invalid index with `DROP INDEX CONCURRENTLY` outside a transaction. Leave a conflicting definition for the DBA to investigate.
+
+Recreate the matching index concurrently in a session with a longer statement timeout. For example, these are the definitions of two managed indexes:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS segments_by_segmentation
+  ON segments (organization, segmentation_id);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS records_by_current_version
+  ON records (organization, corpus_id, current_version_id);
+```
+
+Restart the API and workers and check the readiness header again.
+
+### Keep the rollback window
+
+If both versions support the data written so far, application rollback can use the previous image, configuration and pins while leaving the additive changes in place. Rebuilding into a newer index format, enabling features that older writers can't support, or applying destructive migrations can close this window. Recovery after an incompatible change requires a forward fix or restoring the coordinated backup.
+
+If the release calls for `quivr migrate --contract`, review every deferred change and confirm that the current application works both before and after those changes. Drain and stop every previous API and worker and wait for their in-flight work to finish before applying the contracts. The command applies all pending contracts and closes the application rollback window.
+
+## Retire the legacy facet index
+
+After upgrading to a release with compact facets, keep the API and workers running until index setup is ready. Allow disk space for both copies during the backfill. Drain and stop every older API and worker before starting retirement. The first successful scope retirement closes the rollback window for binaries that require the legacy facet index.
+
+1. Connect to PostgreSQL with `psql` as the database role that runs migrations. Verify and retire each Corpus generation using the following commands. A failed parity check leaves that generation on dual writes. Resolve the error and rerun the commands. Each successfully verified generation is committed separately. If PostgreSQL reports that a scope exhausted its compact IDs, rebuild the Corpus with a smaller filter mapping and let the old generation finish purging before retrying.
+
+   ```sql
+   \set ON_ERROR_STOP on
+   SELECT format('SELECT retire_legacy_facet_scope(%L, %L, %L);',
+                 organization, corpus_id, generation_id)
+   FROM facet_scopes
+   WHERE NOT legacy_retired
+   ORDER BY scope_id
+   \gexec
+   ```
+
+2. Restart one current API or worker to prune the retired rows. Check the restarted instance’s private `/readyz` until `X-Quivr-Index-Setup` reports `ready`. An interrupted prune resumes in batches.
+3. Stop legacy writes for future generations. If a generation was added during the prune, verify and prune it before retrying.
+
+   ```sql
+   SELECT finish_legacy_facet_retirement();
+   ```
+
+4. Restart one current API or worker again and wait for index setup to report `ready`. Maintenance drops the legacy indexes concurrently and vacuums the empty table. Confirm that the following query returns zero for both counts.
+
+   ```sql
+   SELECT (SELECT count(*) FROM projection_metadata_filter_values) AS remaining_rows,
+          (SELECT count(*) FROM pg_index
+           WHERE indrelid = 'projection_metadata_filter_values'::regclass) AS remaining_indexes;
+   ```
+
+## Compact Version metadata
+
+Large Version extensions and provenance can move from PostgreSQL to the same
+object store that holds text and Manifests. During a rolling upgrade, leave
+offload disabled so previous binaries still read the inline JSON.
+
+1. Drain and stop every previous API and worker. Ingest a document and fetch
+   its Version to verify the current release can write and read objects. The
+   first offloaded Version closes the application rollback window.
+2. Connect to PostgreSQL with the migration role and enable offload for new writes.
+
+   ```sql
+   INSERT INTO version_metadata_compaction (enabled) VALUES (true)
+   ON CONFLICT (singleton) DO UPDATE SET enabled = true;
+   ```
+
+3. Ingest a document whose extensions or provenance exceeds 256 bytes. Fetch
+   its Version and confirm the API returns the full metadata. In PostgreSQL,
+   confirm that the corresponding `extensions_blob_id` or `provenance_blob_id`
+   is populated on its `record_versions` row before compacting older Versions.
+4. Set `QUIVR_CONFIG` to the current deployment's JSON file and make its
+   database and object storage credentials available. Run one copy at a time.
+   Each batch saves its position, so rerun the same command after an interruption.
+   If ingestion was in flight when you enabled offload, run a second pass after
+   that work finishes.
+
+   ```bash
+   quivr storage compact-version-metadata
+   ```
+
+5. Check that the command exits successfully and reports `versions_scanned`
+   for that invocation. PostgreSQL can reuse the freed space during ordinary
+   vacuum. To return space to the filesystem, schedule `VACUUM FULL record_versions`
+   in a maintenance window that can accommodate an exclusive lock and temporary
+   disk space for the rewrite.
+
+Metadata of 256 bytes or less stays inline. The backfill retains historical values whose
+JSONB text exceeds the object store's 2 MiB limit. Text-pack Part rows keep the
+keys and byte ranges that canonical hydration uses. Keep the PostgreSQL
+database and canonical objects together in backups and restores.
+
+## Initialize document totals
+
+Historical document totals initialize by default. If any API or worker that predates document totals can still write during the rollout, set `corpus_stats.bootstrap_enabled` to `false` on the new processes until those older writers have drained and stopped. Then remove the override and restart the new processes. Keep an enabled process running until the [document totals](/guides/follow-changes#read-document-totals) report `complete: true`. Once initialization starts, only writers that maintain these totals can safely run.
+
+## Initialize queue observations
+
+After an upgrade that changes queue totals, keep a current API or worker running while it initializes those totals in resumable pages. During a mixed-version rollout, counts can lag behind previous writers until reconciliation catches up. The queue endpoint returns HTTP 503 for missing or stale counts. Wait for observations to recover before using them to [scale workers](/operate/deploy#scale-workers-on-backlog).
+
+### Enable repair by changed key
+
+Keep periodic full reconciliation during the rolling upgrade. After all previous API and worker processes have drained and exited and queue initialization has finished, use the role that runs migrations or a role with SELECT and UPDATE privileges on both queue bootstrap tables to enable changed-key repair and request one final full pass.
+
+```sql
+BEGIN;
+UPDATE queue_backlog_bootstrap
+   SET dirty_repair = true, organization = '', record_id = '', next_run = '-infinity'
+ WHERE singleton;
+UPDATE queue_metric_bootstrap
+   SET organization = '', work_id = '', sequence = 0, next_run = '-infinity';
+COMMIT;
+```
+
+Maintenance resumes the full pass in pages. It has finished when all four cursors have a finite `next_run`. Afterward, audits start 24 hours after the last pass and advance at most one page per stream every five minutes. Rerun the transaction to request an immediate full repair, for example after correcting queue data. Before starting an older writer for rollback, run the same transaction with `dirty_repair = false` to restore the previous cadence and restart repair from the beginning.
+
+## Enable parallel imports
+
+For an upgrade from before the parallel journal was introduced, first run a version that supports both modes on all replicas. Drain and retire every writer that only supports legacy mode. Check `quivr journal status`, then run `quivr journal activate --previous-writers-retired` and confirm it reports `parallel: true`. Every binary in the rollback window must understand parallel mode. Once parallel mode is active, rolling back to a binary from before it was introduced is unsafe.
+
+To return to legacy numbering, retire every writer that predates the two-mode release and run `quivr journal legacy --writers-drained`. A timeout leaves the previous mode active. Keep publication row and sequence changes under this command. Manual changes, including calling `setval`, can race with live writers. Use `quivr journal status` to confirm the result.
+
+For a logical restore to a new PostgreSQL cluster, stop every Quivr API and worker before restoring. Keep them stopped until `quivr journal restored --writers-drained` succeeds against the restored database. Clients with expired snapshot cursors then restart from the catalog. See the [journal command reference](/reference/cli#quivr-journal).
+
+## Reset a dedicated installation
+
+<Warning>
+Reset deletes stored content, workflows and index data. Confirm the target and backup before proceeding.
+</Warning>
+
+- **Release bundle.** From its directory, check the project name in `.env` and review the services with `docker compose --profile demo ps -a`. To discard that bundle's data and model cache, run `docker compose --profile demo down --volumes`. Run `python3 setup.py prepare` before starting it again. If a previous SQLite-backed Temporal bundle left an old volume behind, verify it is no longer needed and remove that exact volume separately. For example, substitute the project name from `.env` in `docker volume rm "<project>-temporal-data"`.
+- **Repository Compose or Railway deployment.** Start from the matching [installation declaration](https://github.com/The-Vibe-Company/quivr/tree/main/deploy/examples) and fill in the identifiers for your dedicated environment. For example, run `python3 deploy/reset.py -f /path/to/installation.json` from the checkout to preview. After reviewing the scope, repeat it with `--confirm --deployment-name "Example evaluation"`, replacing the quoted name with the exact declared deployment name.
+
+## Next
+
+- [Install Quivr on one machine](/operate/install).
+- [Upgrade or switch a plugin](/operate/manage-plugins).
