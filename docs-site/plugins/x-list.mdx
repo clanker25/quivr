@@ -1,0 +1,75 @@
+---
+title: "X lists"
+description: "Collect posts from an X list and withdraw posts that are deleted or made private."
+---
+
+import PluginHeader from "/snippets/PluginHeader.mdx"
+import { PluginSettings } from "/snippets/PluginSettings.jsx"
+import { plugin } from "/snippets/plugins/connector.x_list.mdx"
+
+<PluginHeader plugin={plugin} />
+
+The X list plugin brings posts into Quivr for search and alerts.
+
+<Frame>
+  <img className="block dark:hidden" src="/images/diagrams/plugin-x-list.png" alt="The X list plugin brings posts into Quivr to be read and indexed for search and alerts." />
+  <img className="hidden dark:block" src="/images/diagrams/plugin-x-list-dark.png" alt="The X list plugin brings posts into Quivr to be read and indexed for search and alerts." />
+</Frame>
+
+## What it does
+
+Collect posts from one X list. Start with scheduled checks, or enable webhook delivery for posts from the list's members as they arrive.
+
+## Before you start
+
+- Get the list's numeric ID and an X API bearer token with access to it.
+- For webhooks, you also need the X app's consumer secret, access to X Filtered Stream webhooks, and a public Quivr URL reachable by X.
+- Have a collection (a Corpus in the API) and an API key with `connectors:read`, `connectors:write`, `content:read` and `search:query` for it.
+- Set `credential_key` in your Quivr deployment so it can store the X credential.
+
+## Enable it
+
+<Steps>
+  <Step title="Find the source kind">
+    Look for `x_list` in `GET /v0/connector-kinds`. If it is missing, [pin the plugin](/operate/manage-plugins#pin-a-plugin). Local development uses a simulated X API.
+  </Step>
+  <Step title="Create one instance for the list">
+    Follow [Collect from a source](/guides/connect-a-source#create-an-instance) with kind `x_list` and a unique source namespace. Put the list ID in `config.list_id` as a string, and the bearer token in `credential.secret.bearer_token`.
+  </Step>
+</Steps>
+
+## Use it
+
+### Collect new posts
+
+The instance starts with posts created from its first poll by default. To include recent posts, set `config.backfill_since` when creating the instance. Give an RFC 3339 timestamp within the seven days before the first poll.
+
+[Check the instance health](/guides/connect-a-source#watch-its-health) after that poll. Search for words from a collected post once Quivr finishes indexing it.
+
+### Turn on webhooks
+
+Set `config.webhook.enabled` to `true` when creating the instance and include `consumer_secret` alongside `bearer_token` in the deposited credential. Pin the plugin on the API processes that receive deliveries. Set the deployment's `public_url` so the plugin can register `/v0/connectors/<connector_id>/api/receive` with X. Check `health.push` on the instance to see whether setup succeeded. Polling continues if webhook setup fails. See [Real-time mode](/guides/connect-a-source#real-time-mode) for the status values.
+
+To switch an existing polling instance, [disable it](/guides/connect-a-source#disable-an-instance) and create a replacement in the same collection with the same source namespace. That keeps the post keys in the same namespace.
+
+## Settings
+
+<PluginSettings plugin={plugin} />
+
+## What it produces
+
+A post becomes a record with searchable text and metadata such as author, date and post URL when available. An edit creates a new version of the same record. The plugin periodically rechecks recent posts and withdraws a tracked post when X reports that it was deleted or made private.
+
+## Limits and troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| `503 credentials_unavailable` at setup | Configure the deployment's `credential_key` before depositing the X credential. |
+| `unauthorized` on the first poll | Check the bearer token. Depositing it does not test access to X. |
+| `invalid_config` with a backfill | Check the timestamp against the seven-day limit. |
+| A deleted post remains | Rechecks cover up to 2,000 tracked posts within the configured window, which defaults to 24 hours. |
+| Webhook delivery is inactive | Check the public URL, consumer secret and X app access. Check the instance's push status for the failing setup step. |
+
+## Related plugins
+
+[RSS and Atom feeds](/plugins/rss) for publishers that provide a feed.

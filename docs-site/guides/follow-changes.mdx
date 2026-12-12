@@ -1,0 +1,334 @@
+---
+title: "Follow changes"
+description: "Read or stream change notices and keep a local copy of your collection up to date."
+---
+
+Keep a copy of a Quivr collection up to date as documents are added, corrected or withdrawn.
+
+Save the cursor after you update your copy so you can resume from that point.
+
+<Frame>
+  <img className="block dark:hidden" src="/images/diagrams/guide-follow-changes.png" alt="Flow diagram showing how to read changes, update your copy and save a cursor to resume later." />
+  <img className="hidden dark:block" src="/images/diagrams/guide-follow-changes-dark.png" alt="Flow diagram showing how to read changes, update your copy and save a cursor to resume later." />
+</Frame>
+
+## Prerequisites
+
+- [A running Quivr](/get-started/launch-quivr) and `QUIVR_API_URL` and `QUIVR_API_KEY` in your shell. For the local stack, run `eval "$(make -s env)"`.
+- A key with `changes:read` and `content:read` on the collection. The example also needs `corpora:write` and `content:write` with access to all collections.
+- Bash, `curl`, `jq` and `sed`. Run `command -v curl jq sed` to check the tools.
+
+## Follow a collection
+
+<Steps>
+<Step title="Save your starting position">
+
+Give this run a fresh label for its request keys, create a collection, and export its ID.
+
+{/* runnable */}
+```bash
+date +%s | jq -R '{run: .}'
+```
+
+{/* output */}
+```json
+{"run": "{{RUN}}"}
+```
+
+```bash
+export RUN='<the run above>'
+```
+
+{/* runnable */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/corpora" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Harbour news", "idempotency_key": "follow-'"$RUN"'"}' | jq '{corpus_id}'
+```
+
+{/* output */}
+```json
+{"corpus_id": "{{CORPUS_ID}}"}
+```
+
+```bash
+export CORPUS_ID='<the corpus_id above>'
+```
+
+Read its changes without a cursor. Save the returned `next_cursor` as `START_CURSOR`. It marks the current end of the feed. For a collection that already has documents, [build your copy](#build-or-rebuild-your-copy) after saving that cursor.
+
+{/* runnable */}
+```bash
+curl -s "$QUIVR_API_URL/v0/changes?corpus_id=$CORPUS_ID" \
+  -H "Authorization: Bearer $QUIVR_API_KEY" | jq '{items, has_more, next_cursor}'
+```
+
+{/* output */}
+```json
+{"items": [], "has_more": false, "next_cursor": "{{START_CURSOR}}"}
+```
+
+```bash
+export START_CURSOR='<the next_cursor above>'
+```
+
+</Step>
+<Step title="Add an article and read the new notices">
+
+Send a timetable. Poll again with the saved cursor until you see `record.retrieval_ready`. Save the document ID and the last cursor for the next steps.
+
+{/* runnable */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/records" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  -H "Content-Type: application/json" -d @- <<EOF | jq '{receipt_id}'
+{
+  "idempotency_key": "follow-$RUN-ferry-1",
+  "source": {"corpus_id": "$CORPUS_ID", "namespace": "press", "record_key": "ferry-timetable"},
+  "content": {"kind": "text", "text": "Ferries to the island leave every 40 minutes from Monday."}
+}
+EOF
+```
+
+{/* output */}
+```json
+{"receipt_id": "..."}
+```
+
+{/* runnable retry */}
+```bash
+curl -s "$QUIVR_API_URL/v0/changes?corpus_id=$CORPUS_ID&cursor=$START_CURSOR" \
+  -H "Authorization: Bearer $QUIVR_API_KEY" \
+  | jq '{types: [.items[].type | select(. != "record.enrichment_available")],
+         reread: [.items[] | select(.resource.kind == "record") | .resource.id] | unique,
+         has_more, next_cursor}'
+```
+
+{/* output */}
+```json
+{
+  "types": ["receipt.pending", "record.accepted", "record.materialized", "receipt.resolved",
+            "record.retrieval_ready"],
+  "reread": ["{{RECORD_ID}}"],
+  "has_more": false,
+  "next_cursor": "{{CURSOR}}"
+}
+```
+
+```bash
+export RECORD_ID='<the record id in reread above>' CURSOR='<the next_cursor above>'
+```
+
+</Step>
+<Step title="Read the article">
+
+Get the Record and export its current Version ID. Then read the text from that Version.
+
+{/* runnable */}
+```bash
+curl -s "$QUIVR_API_URL/v0/records/$RECORD_ID" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  | jq '{record_id, withdrawn, current_version_id}'
+```
+
+{/* output */}
+```json
+{"record_id": "{{RECORD_ID}}", "withdrawn": false, "current_version_id": "{{VERSION_ID}}"}
+```
+
+```bash
+export VERSION_ID='<the current_version_id above>'
+```
+
+{/* runnable */}
+```bash
+curl -s "$QUIVR_API_URL/v0/records/$RECORD_ID/versions/$VERSION_ID" \
+  -H "Authorization: Bearer $QUIVR_API_KEY" \
+  | jq '{parts: [.manifest.parts[] | {key, text: .content.text}]}'
+```
+
+{/* output */}
+```json
+{"parts": [{"key": "body", "text": "Ferries to the island leave every 40 minutes from Monday."}]}
+```
+
+</Step>
+<Step title="See a correction">
+
+Send corrected text with the same collection, source label and record key. Read from `CURSOR` until the corrected text appears. Export the new cursor as `CURSOR_2`.
+
+{/* runnable */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/records" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  -H "Content-Type: application/json" -d @- <<EOF | jq '{receipt_id}'
+{
+  "idempotency_key": "follow-$RUN-ferry-2",
+  "source": {"corpus_id": "$CORPUS_ID", "namespace": "press", "record_key": "ferry-timetable"},
+  "content": {"kind": "text", "text": "Ferries to the island leave every 30 minutes from Monday."}
+}
+EOF
+```
+
+{/* output */}
+```json
+{"receipt_id": "..."}
+```
+
+{/* runnable retry */}
+```bash
+curl -s "$QUIVR_API_URL/v0/changes?corpus_id=$CORPUS_ID&cursor=$CURSOR" \
+  -H "Authorization: Bearer $QUIVR_API_KEY" > page.json
+version=$(curl -s "$QUIVR_API_URL/v0/records/$RECORD_ID" \
+  -H "Authorization: Bearer $QUIVR_API_KEY" | jq -r .current_version_id)
+curl -s "$QUIVR_API_URL/v0/records/$RECORD_ID/versions/$version" \
+  -H "Authorization: Bearer $QUIVR_API_KEY" \
+  | jq --slurpfile page page.json \
+       '{types: [$page[0].items[].type | select(. != "record.enrichment_available")], text: .manifest.parts[0].content.text,
+         next_cursor: $page[0].next_cursor}'
+```
+
+{/* output */}
+```json
+{
+  "types": ["receipt.pending", "record.accepted", "record.materialized", "receipt.resolved",
+            "record.retrieval_ready"],
+  "text": "Ferries to the island leave every 30 minutes from Monday.",
+  "next_cursor": "{{CURSOR_2}}"
+}
+```
+
+```bash
+export CURSOR_2='<the next_cursor above>'
+```
+
+</Step>
+</Steps>
+
+## What happened
+
+Each notice identifies what changed. When several notices in a page name the same document, read it once. If the Record is withdrawn or the read returns `404`, remove it from your copy. If the Record has no current Version yet, keep your copy until a later notice. Otherwise read and store the current Version.
+
+Commit the local updates and `next_cursor` together. If the process stops before that commit, replay the page from the last saved cursor. Deduplicate side effects using `event_id`, and use an idempotency key on the downstream service if it supports one. When `has_more` is true, read again immediately. Save a returned cursor even if the page is empty.
+
+## Build or rebuild your copy
+
+Get a fresh change cursor by calling `GET /v0/changes` for the collection without a cursor parameter. Then list the collection's Records. The catalog has its own page cursor. Read the current Version of each live Record, then apply changes from the saved change cursor so you also see updates made during the listing.
+
+First capture the cursor at the current end of the feed. Export it from the response.
+
+{/* runnable */}
+```bash
+curl -fsS "$QUIVR_API_URL/v0/changes?corpus_id=$CORPUS_ID" \
+  -H "Authorization: Bearer $QUIVR_API_KEY" | jq '{next_cursor}'
+```
+
+{/* output */}
+```json
+{"next_cursor": "{{REBUILD_CURSOR}}"}
+```
+
+```bash
+export REBUILD_CURSOR='<the next_cursor above>'
+```
+
+List the sample collection after the correction.
+
+{/* runnable */}
+```bash
+: > catalog.jsonl; page=""
+while :; do
+  curl -s "$QUIVR_API_URL/v0/records?corpus_id=$CORPUS_ID&limit=100${page:+&page_cursor=$page}" \
+    -H "Authorization: Bearer $QUIVR_API_KEY" > list.json
+  jq -c '.items[] | {record_id, withdrawn, current_version_id}' list.json >> catalog.jsonl
+  page=$(jq -r '.next_page_cursor // empty' list.json)
+  [ -n "$page" ] || break
+done
+jq -s '{documents: [.[] | {record_id, withdrawn}]}' catalog.jsonl
+```
+
+{/* output */}
+```json
+{"documents": [{"record_id": "{{RECORD_ID}}", "withdrawn": false}]}
+```
+
+Read each live document’s current Version to fill a fresh copy. This example prints the text instead of writing it to a local store.
+
+{/* runnable */}
+```bash
+jq -r 'select(.withdrawn == false and .current_version_id != null)
+       | [.record_id, .current_version_id] | @tsv' catalog.jsonl |
+while IFS=$'\t' read -r record version; do
+  curl -fsS "$QUIVR_API_URL/v0/records/$record/versions/$version" \
+    -H "Authorization: Bearer $QUIVR_API_KEY" | jq -c '.manifest.parts[].content.text'
+done | jq -s .
+```
+
+{/* output */}
+```json
+["Ferries to the island leave every 30 minutes from Monday."]
+```
+
+Poll from the saved cursor to pick up anything that changed during the listing. The sample makes no further writes during the rebuild, so it returns an empty page. For a live collection, apply each page of notices to your fresh copy until `has_more` is false before replacing your old copy.
+
+{/* runnable */}
+```bash
+curl -fsS "$QUIVR_API_URL/v0/changes?corpus_id=$CORPUS_ID&cursor=$REBUILD_CURSOR" \
+  -H "Authorization: Bearer $QUIVR_API_KEY" \
+  | jq '{items: [.items[] | select(.type != "record.enrichment_available")], has_more, next_cursor}'
+```
+
+{/* output */}
+```json
+{"items": [], "has_more": false}
+```
+
+A stale cursor can return `410 cursor_expired`. A cursor with a different collection or key scope can return `409 cursor_scope_changed`. Use the returned `resync_url` to rebuild. Change retention is seven days by default. A rebuilt copy reflects current documents. Notices that fell out of retention are gone.
+
+### Read document totals
+
+Use `GET /v0/corpora/{corpus_id}/stats` for the collection's `total` of current documents ready for word search. Its `catalog_total` also includes pending and withdrawn documents. With `include=histogram`, Quivr groups documents by the acceptance time of their current Version, so a correction can move a document to a different bucket. Buckets use UTC days by default. With `resolution=hour`, you can add hourly buckets between local midnights converted to UTC for time zones with whole-hour offsets. Check `complete` and `approximate` before using the totals or interpreting missing buckets as zero. A response with `complete: false` and `approximate: true` can be partial while initialization runs.
+
+## What the notices mean
+
+`record.accepted` means Quivr accepted a document. `record.retrieval_ready` signals readiness for word search and the optional `record.enrichment_available` signals meaning search enrichment. `record.withdrawn` signals removal from search. Let your client ignore unfamiliar event types and extra fields. [Core ingestion](/plugins/core-ingest) and [Core search](/plugins/core-retrieve) explain how ready documents become searchable.
+
+## Stream changes live
+
+The stream sends the same notices over an open HTTP connection using Server-Sent Events. Withdraw the ferry article and then connect from `CURSOR_2` to see its withdrawal. The sample exits after three seconds. Run it again from the same cursor if the notice is still processing.
+
+{/* runnable */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/records/withdrawals" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  -H "Content-Type: application/json" -d @- <<EOF | jq '{receipt_id}'
+{
+  "idempotency_key": "follow-$RUN-withdraw-ferry",
+  "source": {"corpus_id": "$CORPUS_ID", "namespace": "press", "record_key": "ferry-timetable"},
+  "reason": "published by mistake"
+}
+EOF
+```
+
+{/* output */}
+```json
+{"receipt_id": "..."}
+```
+
+{/* runnable retry */}
+```bash
+curl -sN --max-time 3 "$QUIVR_API_URL/v0/changes/stream?corpus_id=$CORPUS_ID" \
+  -H "Authorization: Bearer $QUIVR_API_KEY" -H "Last-Event-ID: $CURSOR_2" > stream.txt \
+  || [ $? -eq 28 ]
+sed -n 's/^data: //p' stream.txt | jq -s '[.[] | select(.type == "record.withdrawn") | {type, record: .resource.id}]'
+```
+
+{/* output */}
+```json
+[{"type": "record.withdrawn", "record": "{{RECORD_ID}}"}]
+```
+
+Use a server-side client that can send the Authorization header. Save the `id` from each handled `change` or `checkpoint` frame. Reconnect with it in `Last-Event-ID`, which takes precedence over a cursor in the URL. Keepalive comments and `stream_error` frames leave the saved cursor alone.
+
+Following the feed creates no additional data in Quivr. The example collection and its withdrawn article can stay.
+
+## Next
+
+- [Get alerts](/guides/alerts) for new matches.
+- [Look up the stream API](/reference/api) for frame and error details.
