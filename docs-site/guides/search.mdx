@@ -1,0 +1,220 @@
+---
+title: "Search"
+description: "Find passages by keyword or meaning, filter the results, and cite the source."
+---
+
+Find a passage in your documents and keep enough information to cite the exact version it came from.
+
+Filters narrow what Quivr ranks, and the resulting passage carries its source.
+
+<Frame>
+  <img className="block dark:hidden" src="/images/diagrams/guide-search.png" alt="Flow diagram showing how to search, filter the results and find a passage you can cite." />
+  <img className="hidden dark:block" src="/images/diagrams/guide-search-dark.png" alt="Flow diagram showing how to search, filter the results and find a passage you can cite." />
+</Frame>
+
+## Prerequisites
+
+- [A running Quivr](/get-started/launch-quivr) with [Core search](/plugins/core-retrieve) for the example. Set `QUIVR_API_URL` and `QUIVR_API_KEY`. For the local stack, run `eval "$(make -s env)"`.
+- A key with `content:read` and `search:query` on the collections you search. To create the sample collection and articles, also grant `corpora:write` and `content:write` with access to all collections.
+- Bash, `curl` and `jq`. Run `command -v curl jq` to check the tools.
+
+## Find a ferry article
+
+<Steps>
+<Step title="Add two articles">
+
+Create a collection (a Corpus) and export its ID. Then send two articles from different sources. Each article has a source label (`namespace`) and a language value.
+
+{/* runnable */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/corpora" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  -H "Content-Type: application/json" -d '{"name": "Harbour news", "idempotency_key": "guide-search"}' | jq '{corpus_id}'
+```
+
+{/* output */}
+```json
+{"corpus_id": "{{CORPUS_ID}}"}
+```
+
+```bash
+export CORPUS_ID='<the corpus_id above>'
+```
+
+{/* runnable */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/records/batch" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  -H "Content-Type: application/json" -d @- <<EOF | jq '[.items[].receipt | {receipt_id}]'
+{"items": [
+  {"idempotency_key": "guide-search-storm", "source": {"corpus_id": "$CORPUS_ID", "namespace": "wire", "record_key": "storm"},
+   "extensions": {"quivr.metadata": {"schema_version": "1", "data": {"language": "en"}}},
+   "content": {"kind": "text", "text": "A storm closed the harbour and cancelled every ferry."}},
+  {"idempotency_key": "guide-search-festival", "source": {"corpus_id": "$CORPUS_ID", "namespace": "blog", "record_key": "festival"},
+   "extensions": {"quivr.metadata": {"schema_version": "1", "data": {"language": "en"}}},
+   "content": {"kind": "text", "text": "The harbour festival returns with boat races and music."}}
+]}
+EOF
+```
+
+{/* output */}
+```json
+[{"receipt_id": "{{STORM_RECEIPT_ID}}"}, {"receipt_id": "{{FESTIVAL_RECEIPT_ID}}"}]
+```
+
+Export the two receipt IDs in the order returned.
+
+```bash
+export STORM_RECEIPT_ID='<the first receipt_id above>'
+export FESTIVAL_RECEIPT_ID='<the second receipt_id above>'
+```
+
+Check both receipts until they report `searchable: true`. If either shows a failure, check the receipt diagnostics as described in [Add content](/guides/add-content#if-you-cant-find-it).
+
+{/* runnable retry */}
+```bash
+for receipt in "$STORM_RECEIPT_ID" "$FESTIVAL_RECEIPT_ID"; do
+  curl -fsS "$QUIVR_API_URL/v0/ingestion-receipts/$receipt" \
+    -H "Authorization: Bearer $QUIVR_API_KEY" \
+    | jq '{searchable: .availability.searchable, diagnostics}'
+done | jq -s .
+```
+
+{/* output */}
+```json
+[{"searchable": true}, {"searchable": true}]
+```
+
+</Step>
+<Step title="Search for ferry">
+
+Once both articles are ready, run a keyword search with `mode: lexical`.
+
+{/* runnable retry */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/search" -H "Authorization: Bearer $QUIVR_API_KEY" -H "Content-Type: application/json" \
+  -d @- <<EOF | jq '{items: [.items[] | {rank, part_key, text: .excerpt.text}], profile: .retrieval_profile.name}'
+{"query": "ferry", "corpus_ids": ["$CORPUS_ID"], "mode": "lexical", "limit": 5}
+EOF
+```
+
+{/* output */}
+```json
+{"items": [{"rank": 1, "part_key": "body", "text": "A storm closed the harbour and cancelled every ferry."}], "profile": "default"}
+```
+
+</Step>
+<Step title="Filter to the blog">
+
+Both articles mention the harbour. Limit the search to the `blog` source label to get just the festival article.
+
+{/* runnable retry */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/search" -H "Authorization: Bearer $QUIVR_API_KEY" -H "Content-Type: application/json" \
+  -d @- <<EOF | jq '[.items[].excerpt.text]'
+{"query": "harbour", "corpus_ids": ["$CORPUS_ID"], "mode": "lexical", "filter": {"source_namespaces": ["blog"]}}
+EOF
+```
+
+{/* output */}
+```json
+["The harbour festival returns with boat races and music."]
+```
+
+</Step>
+</Steps>
+
+## What happened
+
+Core search returned one result per document, with its best passage. It filtered by source before ranking and applying the result limit. Omit the sample's `jq` filter to see the full hit. Keep its `record_id`, `version_id`, `part_key` and `excerpt` to cite the passage. The excerpt's `start` and `end` are zero-based Unicode code point offsets, with the end excluded. Read `GET /v0/records/{record_id}/versions/{version_id}` for the surrounding text.
+
+## Choose a mode
+
+| Mode | When to use it |
+| --- | --- |
+| `lexical` | Look for specific words, names or codes. |
+| `semantic` | Look for the same idea in different words. |
+| `hybrid` | Rank by both signals. This is the default. |
+
+Try the ferry request with `"mode": "semantic"` and a query such as `"boats stopped by bad weather"`. Meaning search needs vectors, numeric representations of the documents and query, from [EmbeddingGemma 2](/plugins/multimodal-embed). When the collection has eligible documents but its served vectors are unavailable, semantic search returns `422 unsupported_search`. A collection with no eligible documents returns an empty result. Model, index and storage outages return their own errors. Hybrid search can return keyword results for that collection and reports `vectors_unavailable` under `retrieval_profile.degraded`.
+
+## Filter by document metadata
+
+Put predicates under `filter.metadata` alongside any `filter.source_namespaces`. For example, `"metadata": [{"field": "metadata.language", "any_of": ["en", "fr"]}]` keeps articles tagged English or French. Custom fields need a filter mapping. See the [search API](/reference/api) for predicate syntax and limits.
+
+## Count values for facets
+
+A facet counts documents by a field value. Ask for language counts in the sample collection after both articles are ready.
+
+{/* runnable retry */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/facets" \
+  -H "Authorization: Bearer $QUIVR_API_KEY" -H "Content-Type: application/json" \
+  -d @- <<EOF | jq '.items'
+{"corpus_ids": ["$CORPUS_ID"], "fields": [{"field": "metadata.language", "limit": 10}]}
+EOF
+```
+
+{/* output */}
+```json
+[{"field": "metadata.language", "buckets": [{"value": "en", "count": 2}]}]
+```
+
+## Choose a profile
+
+A profile describes how Quivr finds and ranks results. List the names your installation serves.
+
+{/* runnable */}
+```bash
+curl -s "$QUIVR_API_URL/v0/search/profiles" -H "Authorization: Bearer $QUIVR_API_KEY" | jq '{names: [.items[].name]}'
+```
+
+{/* output */}
+```json
+{"names": ["default", "..."]}
+```
+
+Use a short name such as `deep` or a full name such as `core.retrieve/deep`. The local profile uses that full name in either case.
+
+{/* runnable retry */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/search" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  -H "Content-Type: application/json" -d @- <<EOF \
+  | jq -c '{asked: .retrieval_profile.name, ran: [.usage.profiles[].profile], hits: (.items | length)}'
+{"query": "ferry", "corpus_ids": ["$CORPUS_ID"], "mode": "lexical", "profile": "deep"}
+EOF
+```
+
+{/* output */}
+```json
+{"asked": "deep", "ran": ["core.retrieve/deep"], "hits": 1}
+```
+
+{/* runnable */}
+```bash
+curl -s -X POST "$QUIVR_API_URL/v0/search" -H "Authorization: Bearer $QUIVR_API_KEY" \
+  -H "Content-Type: application/json" -d @- <<EOF \
+  | jq -c '{asked: .retrieval_profile.name, ran: [.usage.profiles[].profile], hits: (.items | length)}'
+{"query": "ferry", "corpus_ids": ["$CORPUS_ID"], "mode": "lexical", "profile": "core.retrieve/deep"}
+EOF
+```
+
+{/* output */}
+```json
+{"asked": "core.retrieve/deep", "ran": ["core.retrieve/deep"], "hits": 1}
+```
+
+If a reranker runs out of time or fails, the `deep` profile can return results from the default profile and report the reason under `retrieval_profile.degraded`. See [Search profiles](/operate/search-profiles) for deployment setup.
+
+## Search from the command line
+
+```bash
+quivr search --corpus "$CORPUS_ID" --mode lexical "ferry"
+```
+
+Use `--json` to see the full response or `--source blog` to filter by source. See the [CLI reference](/reference/cli#quivr-search) for flags.
+
+The sample articles can stay in Harbour news. Repeating the setup with the same request keys reuses those articles.
+
+## Next
+
+- [Get alerts](/guides/alerts) when new articles meet your criteria.
+- [Search images](/guides/search-images) by caption, scene or example photo.

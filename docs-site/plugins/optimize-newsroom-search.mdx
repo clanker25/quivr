@@ -1,0 +1,116 @@
+---
+title: "Optimize domain search with plugins"
+description: "Configure Newsroom search and EmbeddingGemma 2 for articles, then measure search quality, latency and storage."
+keywords: ["newsroom", "retrieval", "rerank", "chunking", "autoresearch", "weaviate", "evaluation"]
+---
+
+Quivr ships a general-purpose retrieval plugin (`core.retrieve`) and a configurable hosted embedding plugin (`multimodal.embed`). When a corpus has strong domain structure—such as inverted-pyramid news dispatches, press releases, or editorial archives—you can push precision, recall, and storage efficiency much further using dedicated plugins without touching the core engine.
+
+This guide explains how to deploy **`newsroom.retrieve`** alongside tuned **`multimodal.embed`** packing, and outlines the disciplined evaluation loop used to build and validate domain search plugins.
+
+## Search profiles on one index
+
+These profiles share a single Weaviate vector and lexical index backed by one embedding space (`google/embeddinggemma-2`, 768 dimensions):
+
+| Profile | What it runs |
+| --- | --- |
+| `newsroom.retrieve/default` | Combines keyword and vector candidates with signals from the headline, lead passage and matching metadata. |
+| `newsroom.retrieve/fast` | Honors `query.mode` for dense (`semantic`), `lexical`, and `hybrid` search. Caps candidate depth, uses single-view legs (`dense_view_mode` and `lexical_view_mode` both `"none"`), and skips lead hydration and reranking (`max_cost_cents: 0`). |
+| `newsroom.retrieve/deep` | Optional reranking of article candidates via `rerank_endpoint`. The full tier scores up to `rerank_top_k` candidates (default 50) and can extend scoring into the Recall Band when the requested limit reaches it. The medium and adaptive skip tiers omit the Recall Band. By default reranking blends logit margins with the initial scores using Z-score fusion. |
+
+### Configure text reranking
+
+Set `rerank_endpoint` to score shortlisted articles on the `deep` profile in semantic or hybrid mode. Set `scope.modalities` to `["text"]` to restrict the shortlist to articles. Lexical searches, the `fast` profile, image searches, and searches with the endpoint unset return the initial ranking.
+
+- **Recall Band.** On the full tier, `rerank_band_start` and `rerank_band_end` define the ranks the band can reorder. The defaults are 30 and 80, so the band covers ranks 31 through 80. The full tier can score extra candidates if the band extends beyond the main rerank window and the requested `limit` is greater than the band start.
+- **Score space.** The default `rerank_score_space: "logit"` reads margins from `raw_score` when the endpoint includes them. It converts probabilities to log-odds when the endpoint returns only probabilities.
+- **Fusion.** The default `rerank_ranking: "zscore"` standardizes the rerank scores and blends them with the initial search scores.
+
+### Tune candidate generation and reranking
+
+Change one setting at a time and [measure its effect](/operate/measure-search).
+
+- **Disable secondary query views** (`dense_view_mode: "none"`, `lexical_view_mode: "none"`): reduces Round 1 to 2 legs (one dense, one BM25) when remote query-encoding latency dominates.
+- **Tune candidate pool depth & lead hydration** (`dense_k` / `lexical_k` / `rerank_top_k` / `rerank_band_end` up to `400`, `include_lead: false` to skip lead hydration): widen recall on long archives or turn off `include_lead` to minimize hydration work.
+- **Metadata & temporal signals** (`metadata_overlap_weight: 0.08`, `date_alignment_weight: 0.06`, `recency_weight: 0` with `recency_half_life_days: 30`): set any weight to `0` to disable, or raise `recency_weight` above `0` on breaking-news feeds for deterministic pool-relative freshness decay.
+- **Disable Recall Band or shrink `rerank_top_k`** (`rerank_band_end: 0`, `rerank_top_k: 30`): lowers cross-encoder GPU tokens per query while keeping top-30 logit/Z-score reranking and tail stitching.
+- **Single-container rerankers** (`rerank_parallel_requests: 1`): disables 2-way interleaved HTTP sharding when serving on a single GPU replica.
+- **Adaptive QPP cascade** (`adaptive_cascade: true`): early-exits high-confidence queries before calling the reranker when dense/lexical agreement and score margin exceed configured thresholds.
+
+## Storage representation: tuned `multimodal.embed` packing
+
+Storage choices compound with retrieval. For inverted-pyramid articles embedded with `google/embeddinggemma-2`, use the reference configuration in `plugins/multimodal-embed/examples/newsroom-embeddinggemma-2.json`:
+
+```json
+{
+  "model": "google/embeddinggemma-2",
+  "dimensions": 768,
+  "document_template": "title: {title} | text: {text}",
+  "title_source": "title",
+  "body_tokens": 768,
+  "normalize_wire_text": true,
+  "include_title_in_lead": true,
+  "rebalance_tail": true
+}
+```
+
+Attach the model's `tokenizer` configuration (generated from the repository root with `scripts/prepare_tokenizer.py --hosted`; setup installs the pinned tokenizer runtime and downloads the tokenizer, while plugin startup remains offline) before running in production so `body_tokens: 768` counts exact model tokens rather than conservative UTF-8 byte estimates.
+
+Three design principles come out of controlled chunking and storage ablations:
+
+1. **Match `body_tokens` to the median document length (`768` for wire dispatches).** Smaller unanchored windows (`192–384` tokens) tear passing mentions out of context into standalone high-cosine vectors, inflating vector RAM by `1.3×–2.4×` while hurting precision. A `768`-token window keeps median dispatches holistic while preserving multi-passage contrast on long features—cutting HNSW vector storage by roughly **31%** while improving both fast and deep ranking.
+2. **Keep dense embeddings pure; route lexical enrichment to `Segment.LexicalText`.** Models that already condition on `title: {title} | text: {text}` lose `FirstP/MaxP` contrast when raw leads or synthetic queries are stuffed into dense passage text. If you add write-time LLM enrichment (such as salience-gated `Doc2Query--` queries or domain synonyms), write it only to pre-normalized `Segment.LexicalText` (`0` extra HNSW vectors) rather than appending it to dense `Segment.Text`.
+3. **Include the headline in Segment 0 (`include_title_in_lead: true`) and clean wire boilerplate (`normalize_wire_text: true`).** Ensuring Segment 0 carries the headline lets downstream retrieval and reranking plugins read the title directly from matched passages without duplicating it across deep chunks.
+
+## Pinning `newsroom.retrieve` alongside `core.retrieve`
+
+Keep `core.retrieve` intact for general corpora and pin `newsroom.retrieve` as an additional retrieval plugin in your Quivr configuration:
+
+```json
+{
+  "retrieval": {
+    "profiles": {
+      "default": "newsroom.retrieve/default",
+      "deep": "newsroom.retrieve/deep"
+    }
+  },
+  "plugins": [
+    {
+      "manifest": "./plugins/newsroom-retrieve/quivr-plugin.yaml",
+      "endpoint": "http://127.0.0.1:9102",
+      "configuration": {
+        "clean_lexical_query": true,
+        "dense_weight": 0.65,
+        "lexical_weight": 0.35,
+        "title_lead_weight": 0.12,
+        "passage_ratio_weight": 0.10,
+        "passage_support_weight": 0.12,
+        "rerank_endpoint": "https://reranker.example.org/rerank",
+        "rerank_protocol": "tei",
+        "rerank_top_k": 50,
+        "rerank_score_space": "logit",
+        "rerank_ranking": "zscore",
+        "rerank_parallel_requests": 2,
+        "fallback_on_error": true
+      }
+    }
+  ]
+}
+```
+
+Set `RERANKER_API_KEY` in the plugin process environment when authenticating against an HTTPS reranker endpoint (never put credentials in configuration files).
+
+## Repeatable optimization methodology
+
+When adapting a plugin to a new domain, follow a strict anti-overfit loop:
+
+1. **Split your evaluation set before tuning.** Separate a `working` split for iterative exploration from a locked `heldout` confirmation split that is never inspected during development.
+2. **Track a full Pareto tuple, not a single metric.** Record `nDCG@10`, human-graded `Gold nDCG@10`, `Recall@50`, `MRR@10`, false-positive taxonomy counts (such as passing mentions vs missing required elements), warm `p95` latency, segment multiplier (`M_seg`), and estimated `10M`-document RAM and inference cost.
+3. **Test one hypothesis per run against a keep/discard gate.** Keep a change only if it beats the current champion by a meaningful margin without regressing human gold grades or blowing the latency or storage budget.
+4. **Run public generalization guardrails before shipping.** Evaluate finalists on public datasets such as `miracl-fr` and `xpqa-fr` via `scripts/eval/run.py` to confirm zero regression outside your target domain.
+5. **Confirm once on locked `heldout` and certify the plugin contract.** Run `go test -race ./...`, `quivr plugin inspect .`, and `quivr plugin test .` before opening a pull request.
+
+## Next
+
+- [Configure Newsroom search](/plugins/newsroom-retrieve).
+- [Compare searches on your own content](/operate/measure-search).

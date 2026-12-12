@@ -1,0 +1,98 @@
+---
+title: "Quivr"
+description: "Turn a stream of documents and images into search and alerts."
+keywords: ["search engine", "document ingestion", "image search", "alerts", "plugins"]
+---
+
+Quivr is an open-source engine that makes incoming documents searchable and alerts you when new content matches a rule. Your app can send content directly, or you can connect a source and let Quivr collect it.
+
+Plugins collect and prepare content for the index, power searches when you ask, and check alerts as content arrives.
+
+<Frame caption="Select a stage to explore its plugins.">
+  <div className="relative">
+    <img className="block dark:hidden" src="/images/diagrams/quivr-pipeline.png" alt="A flow from source connectors through normalizers and embedding to a shared index for search and alerts." />
+    <img className="hidden dark:block" src="/images/diagrams/quivr-pipeline-dark.png" alt="A flow from source connectors through normalizers and embedding to a shared index for search and alerts." />
+    <a
+      href="/plugins/index#sources"
+      aria-label="Sources plugins"
+      className="absolute rounded-lg hover:ring-2 focus-visible:ring-2 ring-primary dark:ring-primary-light"
+      style={{ left: "4.0000%", top: "27.7632%", width: "26.0000%", height: "14.2105%" }}
+    />
+    <a
+      href="/plugins/index#formats"
+      aria-label="Formats plugins"
+      className="absolute rounded-lg hover:ring-2 focus-visible:ring-2 ring-primary dark:ring-primary-light"
+      style={{ left: "4.0000%", top: "50.3947%", width: "26.0000%", height: "14.2105%" }}
+    />
+    <a
+      href="/plugins/index#embedding"
+      aria-label="Embedding plugins"
+      className="absolute rounded-lg hover:ring-2 focus-visible:ring-2 ring-primary dark:ring-primary-light"
+      style={{ left: "4.0000%", top: "73.0263%", width: "26.0000%", height: "14.2105%" }}
+    />
+    <a
+      href="/plugins/index#search"
+      aria-label="Search plugins"
+      className="absolute rounded-lg hover:ring-2 focus-visible:ring-2 ring-primary dark:ring-primary-light"
+      style={{ left: "60.9375%", top: "25.6579%", width: "35.0000%", height: "38.9474%" }}
+    />
+    <a
+      href="/plugins/index#alerts"
+      aria-label="Alerts plugins"
+      className="absolute rounded-lg hover:ring-2 focus-visible:ring-2 ring-primary dark:ring-primary-light"
+      style={{ left: "60.9375%", top: "73.0263%", width: "35.0000%", height: "14.2105%" }}
+    />
+  </div>
+</Frame>
+
+## What you can build
+
+<CardGroup cols={2}>
+  <Card title="Add content and search" icon="magnifying-glass" href="/guides/add-content">
+    Send an article to a collection and find passages by keyword or meaning.
+  </Card>
+  <Card title="Connect a source" icon="rss" href="/guides/connect-a-source">
+    Collect new items from a feed into a searchable collection.
+  </Card>
+  <Card title="Get alerts" icon="bell" href="/guides/alerts">
+    Save what you are looking for and send matching arrivals to your app.
+  </Card>
+  <Card title="Search images" icon="image" href="/guides/search-images">
+    Use a description or an example image to find similar images in a collection set up for image search.
+  </Card>
+  <Card title="Connect an AI agent" icon="robot" href="/guides/ai-agents">
+    Give an agent access to search and read the documents its API key allows.
+  </Card>
+</CardGroup>
+
+## Your first search
+
+1. [Launch Quivr locally](/get-started/launch-quivr).
+2. Get the API address and key from the local setup.
+3. Create a collection, a group of documents you can search together.
+4. Send an article and track its progress with the receipt Quivr returns.
+5. Run a keyword search and read the matching passage.
+
+[Run your first search](/get-started/first-search) walks through the commands to create the collection, send an article, and find it.
+
+## Plugin catalog
+
+<Card title="Browse first-party plugins" icon="puzzle-piece" href="/plugins/index">
+  Compare what each plugin does, what it needs, and where it starts enabled.
+</Card>
+
+| Maturity label | What to expect |
+| --- | --- |
+| **Stable** | An established option for that role. |
+| **Beta** | An option to try with your own content before you rely on it. |
+| **Experimental** | An option for evaluating a different approach. |
+| **Local only** | A sample for the local development stack. |
+| **Superseded** | A legacy plugin with a successor. |
+
+In the default local setup, document text stays in your installation. A plugin you configure to call an outside service may send text there. See [where plugins send content](/plugins/overview#who-runs-what).
+
+## Next
+
+<Card title="How Quivr works" icon="route" href="/overview/how-quivr-works">
+  Follow a ferry notice from arrival to search and alerts.
+</Card>
