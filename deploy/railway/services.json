@@ -1,0 +1,84 @@
+{
+  "postgres": {
+    "dockerfile": "postgres",
+    "volume": "/data",
+    "variables": {
+      "POSTGRES_USER": "quivr",
+      "POSTGRES_DB": "quivr",
+      "PGDATA": "/data/pgdata"
+    }
+  },
+  "temporal": {
+    "variables": {
+      "POSTGRES_USER": "quivr",
+      "POSTGRES_SEEDS": "postgres.railway.internal",
+      "BIND_ON_IP": "::",
+      "TEMPORAL_BROADCAST_ADDRESS": "127.0.0.1",
+      "TEMPORAL_ADDRESS": "127.0.0.1:7233"
+    }
+  },
+  "seaweed": {
+    "dockerfile": "seaweed",
+    "volume": "/data"
+  },
+  "weaviate": {
+    "volume": "/var/lib/weaviate",
+    "healthcheck": "/v1/meta",
+    "variables": {
+      "PORT": "8080",
+      "CLUSTER_HOSTNAME": "quivr-demo"
+    }
+  },
+  "tei": {
+    "dockerfile": "tei",
+    "healthcheck": "/health",
+    "variables": {
+      "PORT": "80",
+      "HF_HUB_OFFLINE": "1"
+    }
+  },
+  "api": {
+    "dockerfile": "core",
+    "healthcheck": "/readyz",
+    "variables": {
+      "PORT": "8081",
+      "QUIVR_IMAGE_ROLE": "api",
+      "QUIVR_ROLE": "api"
+    }
+  },
+  "worker": {
+    "dockerfile": "core",
+    "healthcheck": "/readyz",
+    "healthcheck_timeout": 900,
+    "replicas": 1,
+    "variables": {
+      "PORT": "8081",
+      "QUIVR_IMAGE_ROLE": "worker",
+      "QUIVR_ROLE": "worker",
+      "QUIVR_WORKER_QUEUES": "live"
+    }
+  },
+  "worker-bulk": {
+    "dockerfile": "core",
+    "healthcheck": "/readyz",
+    "healthcheck_timeout": 900,
+    "replicas": 1,
+    "variables": {
+      "PORT": "8081",
+      "QUIVR_IMAGE_ROLE": "worker",
+      "QUIVR_ROLE": "worker",
+      "QUIVR_WORKER_QUEUES": "bulk"
+    }
+  },
+  "web": {
+    "dockerfile": "web",
+    "healthcheck": "/healthz",
+    "variables": {
+      "PORT": "3000",
+      "HOST": "0.0.0.0",
+      "DEMO_SECURE_COOKIE": "true",
+      "QUIVR_API_URL": "http://api.railway.internal:8080",
+      "QUIVR_ADMIN_URL": "http://api.railway.internal:8082"
+    }
+  }
+}

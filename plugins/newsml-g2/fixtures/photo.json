@@ -1,0 +1,7 @@
+{
+  "description": "Synthetic photo news item with caption, context, quarantined editorial note, geographic hierarchy, depicted persons, structured metadata, and remoteContent renditions.",
+  "input": {
+    "path": "photo.xml",
+    "media_type": "application/vnd.iptc.g2.newsitem+xml"
+  }
+}

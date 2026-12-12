@@ -1,0 +1,10 @@
+{
+  "model": "Cohere-Embed-V5-Fast",
+  "revision": "2026-10-03",
+  "dimensions": 2048,
+  "window_chars": 7000,
+  "overlap_chars": 100,
+  "dense_weight": 0.7,
+  "candidate_count": 20,
+  "reranker": "none"
+}
